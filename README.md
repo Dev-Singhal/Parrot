@@ -1,2 +1,38 @@
 # Parrot
-Dictation tool because typing can get painful especially in bed
+
+Dictation tool because typing can get painful, especially in bed.
+
+**Hold a hotkey, speak, let go — your words appear wherever your cursor is.**
+Parrot runs entirely on your own computer. Your voice never leaves your laptop.
+
+## How to use
+
+1. Install Parrot and open it. A small pill appears at the bottom of your screen, and a Parrot icon appears in the system tray.
+2. The first time, Parrot downloads its speech model (~575 MB, one time only).
+3. Click into any text box — ChatGPT, Claude, Slack, Word, WhatsApp, anywhere.
+4. **Hold `Ctrl + Shift + Space`**, speak, then release. The text is typed for you.
+
+Right-click the tray icon to switch between **English** and **Hinglish (beta)** output.
+
+## What makes it different
+
+- **Private and offline.** Speech recognition runs locally with [whisper.cpp](https://github.com/ggml-org/whisper.cpp). No accounts, no cloud, free.
+- **GPU first, CPU fallback.** Parrot uses your graphics card for speed. If the GPU is busy (say, After Effects is rendering) it quietly switches to the CPU for that dictation and shows a small `CPU` badge.
+- **Hinglish-first.** Built for people who switch between Hindi and English mid-sentence.
+- **Crafted motion.** A small pill that reacts to your voice, instead of a settings-heavy window.
+
+## Status
+
+| Version | What's in it |
+|---|---|
+| v0 (now) | Hold-to-talk, local Whisper on GPU with CPU fallback, paste at cursor, English / Hinglish toggle, animated pill |
+| v1 (next) | Local LLM clean-up: **Polish** mode (removes "um", fixes self-corrections) and **Prompt** mode (turns rambling into a clear AI prompt); reliable Hinglish output |
+| Later | Custom hotkey, personal dictionary, motion polish, settings window |
+
+## Tech
+
+Tauri 2 (Rust) · whisper.cpp via `whisper-rs` with Vulkan GPU acceleration · large-v3-turbo model · plain HTML/CSS/Canvas UI.
+
+Windows installers are built automatically by GitHub Actions on every push (see the **Actions** tab → latest run → *Parrot-Windows-installer*).
+
+Designed by [Dev Singhal](https://github.com/Dev-Singhal).

@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Parrot</title>
+<style>
+  :root {
+    --bg: rgba(14, 17, 15, 0.94);
+    --line: rgba(255, 255, 255, 0.09);
+    --text: #eef3ee;
+    --muted: rgba(238, 243, 238, 0.55);
+    --green: #8be04e;
+    --teal: #36c39a;
+    --amber: #f5b84a;
+    --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font: 500 12.5px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    color: var(--text);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 18px; }
+
+  /* The pill morphs between states by changing its size. */
+  .pill {
+    position: relative;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    width: 38px; height: 7px;
+    padding: 0;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    opacity: 0.55;
+    transition:
+      width 520ms var(--spring),
+      height 520ms var(--spring),
+      padding 400ms var(--ease),
+      opacity 300ms var(--ease),
+      transform 400ms var(--spring),
+      border-color 300ms var(--ease);
+    overflow: hidden;
+  }
+  .pill.hidden { opacity: 0; transform: translateY(6px) scale(0.9); }
+
+  /* Expanded states */
+  .pill.listening, .pill.thinking { width: 188px; height: 40px; padding: 0 14px; opacity: 1; }
+  .pill.done     { width: auto; min-width: 150px; height: 40px; padding: 0 16px; opacity: 1; }
+  .pill.setup    { width: 260px; height: 40px; padding: 0 16px; opacity: 1; }
+  .pill.message  { width: auto; min-width: 140px; height: 40px; padding: 0 16px; opacity: 1; }
+  .pill.error    { border-color: rgba(245, 184, 74, 0.45); }
+  .pill.shake    { animation: shake 380ms var(--ease); }
+  @keyframes shake {
+    20% { transform: translateX(-5px); } 40% { transform: translateX(4px); }
+    60% { transform: translateX(-3px); } 80% { transform: translateX(2px); }
+  }
+
+  /* Children fade in after the pill starts to open */
+  .part { display: none; align-items: center; gap: 10px; white-space: nowrap; animation: rise 360ms var(--ease) both 90ms; }
+  .pill.listening .p-wave, .pill.thinking .p-wave,
+  .pill.done .p-done, .pill.setup .p-setup, .pill.message .p-msg { display: flex; }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 0 0 rgba(139, 224, 78, 0.55);
+    animation: pulse 1.4s ease-out infinite;
+    flex: none;
+  }
+  .pill.thinking .dot { background: var(--teal); animation: none; opacity: 0.9; }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(139, 224, 78, 0.5); }
+    100% { box-shadow: 0 0 0 9px rgba(139, 224, 78, 0); }
+  }
+  canvas { width: 140px; height: 24px; display: block; }
+
+  .check {
+    width: 18px; height: 18px; border-radius: 50%; flex: none;
+    background: linear-gradient(135deg, var(--green), var(--teal));
+    display: grid; place-items: center;
+  }
+  .check svg { width: 11px; height: 11px; stroke: #0e110f; stroke-width: 3; fill: none;
+    stroke-dasharray: 20; stroke-dashoffset: 20; animation: draw 420ms var(--ease) forwards 120ms; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .muted { color: var(--muted); font-weight: 400; }
+  .badge {
+    font-size: 10px; font-weight: 600; letter-spacing: 0.06em;
+    padding: 3px 6px; border-radius: 6px;
+    color: var(--amber); background: rgba(245, 184, 74, 0.12); border: 1px solid rgba(245, 184, 74, 0.3);
+  }
+  .badge[hidden] { display: none; }
+
+  .bar { flex: 1; height: 4px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; min-width: 90px; }
+  .bar > i { display: block; height: 100%; width: 0%; border-radius: inherit;
+    background: linear-gradient(90deg, var(--green), var(--teal)); transition: width 300ms var(--ease); }
+  .pct { font-variant-numeric: tabular-nums; color: var(--muted); width: 32px; text-align: right; }
+</style>
+</head>
+<body>
+  <div id="pill" class="pill">
+    <div class="part p-wave">
+      <span class="dot"></span>
+      <canvas id="wave"></canvas>
+      <span id="liveBadge" class="badge" hidden>CPU</span>
+    </div>
+    <div class="part p-done">
+      <span class="check"><svg viewBox="0 0 12 12"><path d="M2 6.5l2.6 2.5L10 3.5"/></svg></span>
+      <span id="doneText">Pasted</span>
+      <span id="doneTime" class="muted"></span>
+      <span id="doneBadge" class="badge" hidden>CPU</span>
+    </div>
+    <div class="part p-setup">
+      <span id="setupLabel">Setting up Parrot</span>
+      <span class="bar"><i id="setupBar"></i></span>
+      <span id="setupPct" class="pct"></span>
+    </div>
+    <div class="part p-msg"><span id="msg"></span></div>
+  </div>
+
+<script>
+  const pill = document.getElementById("pill");
+  const canvas = document.getElementById("wave");
+  const ctx = canvas.getContext("2d");
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Waveform ----------
+  const BARS = 26;
+  const history = new Array(BARS).fill(0);   // scrolling levels, newest on the right
+  let target = 0, current = 0, mode = "idle", t = 0;
+
+  function sizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = 140 * dpr; canvas.height = 24 * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  sizeCanvas();
+
+  let lastPush = 0;
+  function frame(now) {
+    t = now / 1000;
+    current += (target - current) * 0.35;           // smooth incoming mic levels
+    if (now - lastPush > 45) {                       // scroll ~22 bars per second
+      history.shift(); history.push(current); lastPush = now;
+    }
+    if (mode === "listening" || mode === "thinking") draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  function draw() {
+    ctx.clearRect(0, 0, 140, 24);
+    const gap = 140 / BARS, w = 2.6;
+    for (let i = 0; i < BARS; i++) {
+      let v;
+      if (mode === "thinking") {
+        // A soft wave travelling across the bars while Parrot thinks.
+        v = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(t * 7 - i * 0.55));
+      } else {
+        v = Math.max(0.08, history[i]);
+      }
+      const h = Math.max(3, v * 22);
+      const x = i * gap + (gap - w) / 2, y = (24 - h) / 2;
+      const fade = 0.35 + 0.65 * (i / (BARS - 1));   // older bars fade out on the left
+      ctx.fillStyle = mode === "thinking"
+        ? `rgba(54,195,154,${0.35 + 0.5 * fade})`
+        : `rgba(139,224,78,${fade})`;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, w / 2);
+      ctx.fill();
+    }
+  }
+
+  // ---------- State changes ----------
+  let collapseTimer = null;
+  function setState(name, holdMs) {
+    clearTimeout(collapseTimer);
+    mode = name;
+    pill.className = "pill " + name;
+    if (holdMs) collapseTimer = setTimeout(() => setState("idle"), holdMs);
+  }
+  function message(text, isError, holdMs = 2600) {
+    $("msg").textContent = text;
+    setState("message", holdMs);
+    if (isError) pill.classList.add("error");
+    pill.classList.add("shake");
+  }
+
+  function handle(ev) {
+    switch (ev.kind) {
+      case "setup": {
+        const pct = Math.round((ev.progress || 0) * 100);
+        $("setupLabel").textContent = "Setting up Parrot";
+        $("setupBar").style.width = pct + "%";
+        $("setupPct").textContent = pct + "%";
+        if (mode !== "setup") setState("setup");
+        break;
+      }
+      case "loading":
+        $("setupLabel").textContent = "Warming up";
+        $("setupBar").style.width = "100%";
+        $("setupPct").textContent = "";
+        setState("setup");
+        break;
+      case "ready":
+        $("msg").textContent = "Ready · hold Ctrl + Shift + Space";
+        setState("message", 2400);
+        break;
+      case "listening":
+        history.fill(0); target = 0; current = 0;
+        $("liveBadge").hidden = true;
+        setState("listening");
+        break;
+      case "level":
+        target = ev.value;
+        break;
+      case "thinking":
+        setState("thinking");
+        break;
+      case "done": {
+        const cpu = ev.device === "CPU";
+        $("doneText").textContent = "Pasted";
+        $("doneTime").textContent = (ev.ms / 1000).toFixed(1) + "s";
+        $("doneBadge").hidden = !cpu;
+        setState("done", 1500);
+        break;
+      }
+      case "nothing":
+        message("Didn't catch that", false, 1600);
+        break;
+      case "error":
+        message(ev.message || "Something went wrong", true, 3600);
+        break;
+    }
+  }
+
+  // ---------- Connect to the app ----------
+  const T = window.__TAURI__;
+  if (T) {
+    T.event.listen("parrot", (e) => handle(e.payload));
+    T.core.invoke("current_status").then((ev) => ev && handle(ev)).catch(() => {});
+  } else {
+    // Opened in a normal browser: run a little demo loop for design review.
+    const demo = [
+      [0, { kind: "setup", progress: 0.42 }],
+      [1800, { kind: "ready" }],
+      [4200, { kind: "listening" }],
+      [7200, { kind: "thinking" }],
+      [8400, { kind: "done", ms: 920, device: "GPU" }],
+      [10400, { kind: "listening" }],
+      [12400, { kind: "thinking" }],
+      [14400, { kind: "done", ms: 3100, device: "CPU" }],
+      [16400, { kind: "nothing" }],
+    ];
+    const run = () => demo.forEach(([at, ev]) => setTimeout(() => handle(ev), at));
+    setInterval(() => { if (mode === "listening") target = 0.25 + Math.random() * 0.75 * Math.random(); }, 80);
+    run(); setInterval(run, 18500);
+  }
+</script>
+</body>
+</html>

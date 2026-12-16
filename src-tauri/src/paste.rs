@@ -1,0 +1,33 @@
+//! Puts text into whatever app has the cursor: copy → Ctrl+V → restore the clipboard.
+
+use arboard::Clipboard;
+use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+use std::thread::sleep;
+use std::time::Duration;
+
+pub fn paste(text: &str) -> Result<(), String> {
+    let mut clipboard = Clipboard::new().map_err(|e| format!("Clipboard unavailable: {e}"))?;
+    let previous = clipboard.get_text().ok();
+
+    clipboard
+        .set_text(text.to_string())
+        .map_err(|e| format!("Could not copy text: {e}"))?;
+    sleep(Duration::from_millis(40));
+
+    let mut enigo = Enigo::new(&Settings::default()).map_err(|e| format!("Keyboard unavailable: {e}"))?;
+    // Make sure the hotkey's modifiers aren't still "down" from the user's hand.
+    for k in [Key::Shift, Key::Alt, Key::Meta] {
+        let _ = enigo.key(k, Direction::Release);
+    }
+    enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
+    let r = enigo.key(Key::Unicode('v'), Direction::Click);
+    enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string())?;
+    r.map_err(|e| e.to_string())?;
+
+    // Give the target app time to read the clipboard before restoring it.
+    sleep(Duration::from_millis(250));
+    if let Some(prev) = previous {
+        let _ = clipboard.set_text(prev);
+    }
+    Ok(())
+}

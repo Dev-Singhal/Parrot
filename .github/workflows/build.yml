@@ -23,6 +23,8 @@ jobs:
       - name: Install Vulkan SDK
         uses: jakoch/install-vulkan-sdk-action@v1
         with:
+          # Pinned: newer SDKs' shader compiler rejects whisper.cpp 1.8.3's shaders.
+          vulkan_version: 1.4.321.1
           install_runtime: false
           cache: true
           stripdown: true

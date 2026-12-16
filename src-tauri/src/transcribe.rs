@@ -4,10 +4,21 @@
 //! Fall back to the CPU only when the GPU can't be used — no GPU found, GPU failed to
 //! load, or it is short on free memory (e.g. After Effects is using it). The UI shows a
 //! small "CPU" badge whenever the fallback is used.
+//!
+//! Speed notes:
+//! - Laptops often have two GPUs (Intel Iris Xe + NVIDIA). We pick the dedicated one by
+//!   name, not by list order, because Windows may list the Intel chip first.
+//! - The working buffers ("state") are created once and reused instead of per dictation.
+//! - A short warm-up run at startup compiles the GPU shaders, so your first real
+//!   dictation isn't the slow one.
+//! - Whisper normally processes a fixed 30 s window even for a 3 s clip. We shrink that
+//!   window to the clip length (+ margin), which makes short dictations much faster.
 
+use crate::plog;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use std::time::Instant;
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 /// Free GPU memory we want available before running a dictation on the GPU.
 #[cfg(feature = "gpu")]
@@ -28,8 +39,22 @@ pub enum Device {
     Cpu,
 }
 
+struct Loaded {
+    _ctx: WhisperContext,
+    state: WhisperState,
+}
+
+impl Loaded {
+    fn new(model_path: &Path, params: WhisperContextParameters) -> Result<Self, String> {
+        let ctx = WhisperContext::new_with_params(model_path, params)
+            .map_err(|e| format!("Could not load speech model: {e}"))?;
+        let state = ctx.create_state().map_err(|e| format!("Could not prepare speech model: {e}"))?;
+        Ok(Self { _ctx: ctx, state })
+    }
+}
+
 struct GpuEngine {
-    ctx: WhisperContext,
+    loaded: Loaded,
     #[allow(dead_code)]
     device_id: i32,
     name: String,
@@ -38,43 +63,54 @@ struct GpuEngine {
 pub struct Engine {
     model_path: PathBuf,
     gpu: Option<GpuEngine>,
-    cpu: Option<WhisperContext>,
-    pub gpu_problem: Option<String>,
+    cpu: Option<Loaded>,
 }
 
 impl Engine {
     /// Loads the model onto the GPU if there is one; otherwise prepares the CPU.
     pub fn load(model_path: &Path) -> Result<Self, String> {
-        let mut engine = Engine {
-            model_path: model_path.to_path_buf(),
-            gpu: None,
-            cpu: None,
-            gpu_problem: None,
-        };
+        let mut engine = Engine { model_path: model_path.to_path_buf(), gpu: None, cpu: None };
+        let t0 = Instant::now();
         match load_gpu(model_path) {
-            Ok(g) => engine.gpu = Some(g),
+            Ok(g) => {
+                plog!("Model loaded on GPU '{}' in {} ms", g.name, t0.elapsed().as_millis());
+                engine.gpu = Some(g);
+            }
             Err(e) => {
-                eprintln!("[parrot] GPU unavailable: {e}");
-                engine.gpu_problem = Some(e);
+                plog!("GPU unavailable: {e}. Using CPU.");
                 engine.ensure_cpu()?;
+                plog!("Model loaded on CPU in {} ms", t0.elapsed().as_millis());
             }
         }
+        engine.warm_up();
         Ok(engine)
     }
 
-    pub fn gpu_name(&self) -> Option<&str> {
-        self.gpu.as_ref().map(|g| g.name.as_str())
+    /// Short, readable GPU name for the UI, e.g. "RTX 3050".
+    pub fn gpu_label(&self) -> Option<String> {
+        self.gpu.as_ref().map(|g| short_gpu_name(&g.name))
     }
 
     fn ensure_cpu(&mut self) -> Result<(), String> {
         if self.cpu.is_none() {
             let mut p = WhisperContextParameters::default();
             p.use_gpu(false);
-            let ctx = WhisperContext::new_with_params(&self.model_path, p)
-                .map_err(|e| format!("Could not load speech model: {e}"))?;
-            self.cpu = Some(ctx);
+            self.cpu = Some(Loaded::new(&self.model_path, p)?);
         }
         Ok(())
+    }
+
+    /// One silent run so GPU shaders are compiled before the first real dictation.
+    fn warm_up(&mut self) {
+        let silence = vec![0.0f32; 16_000];
+        let t0 = Instant::now();
+        let target = match (&mut self.gpu, &mut self.cpu) {
+            (Some(g), _) => &mut g.loaded.state,
+            (None, Some(c)) => &mut c.state,
+            _ => return,
+        };
+        let _ = run(target, &silence, OutputLanguage::English);
+        plog!("Warm-up done in {} ms", t0.elapsed().as_millis());
     }
 
     /// Decide where this dictation should run.
@@ -86,7 +122,7 @@ impl Engine {
                 {
                     if let Some(free) = free_vram(_g.device_id) {
                         if free < MIN_FREE_VRAM {
-                            eprintln!("[parrot] GPU busy ({} MB free) → CPU", free / 1_048_576);
+                            plog!("GPU busy ({} MB free) → CPU", free / 1_048_576);
                             return Device::Cpu;
                         }
                     }
@@ -98,36 +134,86 @@ impl Engine {
 
     pub fn transcribe(&mut self, samples: &[f32], lang: OutputLanguage) -> Result<(String, Device), String> {
         let device = self.pick_device();
+        let t0 = Instant::now();
         let first = match device {
-            Device::Gpu => run(&self.gpu.as_ref().unwrap().ctx, samples, lang),
+            Device::Gpu => run(&mut self.gpu.as_mut().unwrap().loaded.state, samples, lang),
             Device::Cpu => {
                 self.ensure_cpu()?;
-                run(self.cpu.as_ref().unwrap(), samples, lang)
+                run(&mut self.cpu.as_mut().unwrap().state, samples, lang)
             }
         };
-        match (first, device) {
+        let result = match (first, device) {
             (Ok(text), d) => Ok((text, d)),
             // GPU failed mid-way (driver hiccup, out of memory): retry once on CPU.
             (Err(e), Device::Gpu) => {
-                eprintln!("[parrot] GPU transcription failed: {e} → retrying on CPU");
+                plog!("GPU transcription failed: {e} → retrying on CPU");
                 self.ensure_cpu()?;
-                run(self.cpu.as_ref().unwrap(), samples, lang).map(|t| (t, Device::Cpu))
+                run(&mut self.cpu.as_mut().unwrap().state, samples, lang).map(|t| (t, Device::Cpu))
             }
             (Err(e), Device::Cpu) => Err(e),
-        }
+        };
+        plog!(
+            "Transcribed {:.1}s of audio on {:?} in {} ms",
+            samples.len() as f32 / 16_000.0,
+            result.as_ref().map(|r| r.1).unwrap_or(device),
+            t0.elapsed().as_millis()
+        );
+        result
     }
+}
+
+/// "NVIDIA GeForce RTX 3050 Laptop GPU" → "RTX 3050"
+fn short_gpu_name(name: &str) -> String {
+    let mut s = name.to_string();
+    for junk in ["NVIDIA ", "GeForce ", "AMD ", "Intel(R) ", "(R)", "(TM)", " Laptop GPU", " Graphics"] {
+        s = s.replace(junk, "");
+    }
+    s.trim().to_string()
+}
+
+/// Higher score = better choice. Dedicated GPUs win over integrated ones.
+#[cfg(feature = "gpu")]
+fn gpu_score(name: &str, total_vram: usize) -> i64 {
+    let n = name.to_lowercase();
+    let dedicated = ["nvidia", "geforce", "rtx", "gtx", "quadro", "radeon rx", "radeon pro", "arc a", "arc b"]
+        .iter()
+        .any(|k| n.contains(k));
+    let integrated = ["intel(r) uhd", "iris", "intel(r) hd", "radeon(tm) graphics", "radeon graphics", "llvmpipe", "microsoft basic"]
+        .iter()
+        .any(|k| n.contains(k));
+    let mut score = (total_vram / 1_048_576) as i64; // tie-breaker: more memory
+    if dedicated {
+        score += 1_000_000;
+    }
+    if integrated {
+        score -= 1_000_000;
+    }
+    score
 }
 
 #[cfg(feature = "gpu")]
 fn load_gpu(model_path: &Path) -> Result<GpuEngine, String> {
     let devices = whisper_rs::vulkan::list_devices();
-    // ggml lists dedicated GPUs (e.g. the RTX 3050) before integrated ones (Iris Xe).
-    let dev = devices.first().ok_or("No GPU found")?;
+    for d in &devices {
+        plog!(
+            "Found GPU #{}: {} ({} MB total, {} MB free)",
+            d.id,
+            d.name,
+            d.vram.total / 1_048_576,
+            d.vram.free / 1_048_576
+        );
+    }
+    let dev = devices
+        .iter()
+        .max_by_key(|d| gpu_score(&d.name, d.vram.total))
+        .ok_or("No GPU found")?;
+    plog!("Using GPU #{}: {}", dev.id, dev.name);
     let mut p = WhisperContextParameters::default();
-    p.use_gpu(true).gpu_device(dev.id).flash_attn(true);
-    let ctx = WhisperContext::new_with_params(model_path, p)
-        .map_err(|e| format!("Could not load model on {}: {e}", dev.name))?;
-    Ok(GpuEngine { ctx, device_id: dev.id, name: dev.name.clone() })
+    // Flash attention isn't fully supported on every Vulkan driver; when it isn't,
+    // parts of the work silently fall back to the CPU, which is much slower.
+    p.use_gpu(true).gpu_device(dev.id).flash_attn(false);
+    let loaded = Loaded::new(model_path, p).map_err(|e| format!("{e} (on {})", dev.name))?;
+    Ok(GpuEngine { loaded, device_id: dev.id, name: dev.name.clone() })
 }
 
 #[cfg(not(feature = "gpu"))]
@@ -144,8 +230,7 @@ fn free_vram(device_id: i32) -> Option<usize> {
         .filter(|f| *f > 0)
 }
 
-fn run(ctx: &WhisperContext, samples: &[f32], lang: OutputLanguage) -> Result<String, String> {
-    let mut state = ctx.create_state().map_err(|e| e.to_string())?;
+fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage) -> Result<String, String> {
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     params.set_n_threads(threads as i32);
@@ -153,9 +238,12 @@ fn run(ctx: &WhisperContext, samples: &[f32], lang: OutputLanguage) -> Result<St
     params.set_print_progress(false);
     params.set_print_realtime(false);
     params.set_print_timestamps(false);
+    params.set_no_timestamps(true);
     params.set_no_context(true);
     params.set_suppress_blank(true);
     params.set_suppress_nst(true);
+    // No retries at higher "temperature": they can triple the time on unclear audio.
+    params.set_temperature_inc(0.0);
     // Both modes ask Whisper for Latin-script output. The example sentence ("prompt")
     // nudges the style: proper English, or romanized Hinglish as spoken.
     // This is an early approximation — the local LLM in v1 makes the toggle reliable.
@@ -169,11 +257,17 @@ fn run(ctx: &WhisperContext, samples: &[f32], lang: OutputLanguage) -> Result<St
         ),
     }
 
-    // Pad very short clips: Whisper needs at least ~1 s of audio.
+    // Whisper needs at least ~1 s of audio; pad short clips with silence.
     let mut audio = samples.to_vec();
-    if audio.len() < 16_000 + 4_000 {
-        audio.resize(16_000 + 4_000, 0.0);
+    let min_len = 16_000 + 4_000;
+    if audio.len() < min_len {
+        audio.resize(min_len, 0.0);
     }
+    // Shrink the 30-second window to this clip (50 frames per second + margin).
+    let secs = audio.len() as f32 / 16_000.0;
+    let audio_ctx = ((secs * 50.0) as i32 + 128).clamp(256, 1500);
+    params.set_audio_ctx(audio_ctx);
+
     state.full(params, &audio).map_err(|e| e.to_string())?;
 
     let mut text = String::new();

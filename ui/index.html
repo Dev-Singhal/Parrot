@@ -50,7 +50,7 @@
   .pill.hidden { opacity: 0; transform: translateY(6px) scale(0.9); }
 
   /* Expanded states */
-  .pill.listening, .pill.thinking { width: 188px; height: 40px; padding: 0 14px; opacity: 1; }
+  .pill.listening, .pill.thinking { width: 204px; height: 40px; padding: 0 14px 0 8px; opacity: 1; }
   .pill.done     { width: auto; min-width: 150px; height: 40px; padding: 0 16px; opacity: 1; }
   .pill.setup    { width: 260px; height: 40px; padding: 0 16px; opacity: 1; }
   .pill.message  { width: auto; min-width: 140px; height: 40px; padding: 0 16px; opacity: 1; }
@@ -67,19 +67,11 @@
   .pill.done .p-done, .pill.setup .p-setup, .pill.message .p-msg { display: flex; }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
-  .dot {
-    width: 8px; height: 8px; border-radius: 50%;
-    background: var(--green);
-    box-shadow: 0 0 0 0 rgba(139, 224, 78, 0.55);
-    animation: pulse 1.4s ease-out infinite;
-    flex: none;
-  }
-  .pill.thinking .dot { background: var(--teal); animation: none; opacity: 0.9; }
-  @keyframes pulse {
-    0% { box-shadow: 0 0 0 0 rgba(139, 224, 78, 0.5); }
-    100% { box-shadow: 0 0 0 9px rgba(139, 224, 78, 0); }
-  }
-  canvas { width: 140px; height: 24px; display: block; }
+  /* Talking macaw (Lottie). Cropped to the head + sound arcs. */
+  .parrot { width: 46px; height: 30px; flex: none; margin-right: -4px; }
+  .parrot svg { display: block; }
+  .pill.thinking .parrot { opacity: 0.85; }
+  canvas { width: 128px; height: 24px; display: block; }
 
   .check {
     width: 18px; height: 18px; border-radius: 50%; flex: none;
@@ -106,7 +98,7 @@
 <body>
   <div id="pill" class="pill">
     <div class="part p-wave">
-      <span class="dot"></span>
+      <div id="parrot" class="parrot"></div>
       <canvas id="wave"></canvas>
       <span id="liveBadge" class="badge" hidden>CPU</span>
     </div>
@@ -124,6 +116,8 @@
     <div class="part p-msg"><span id="msg"></span></div>
   </div>
 
+<script src="lottie_light.min.js"></script>
+<script src="parrot-anim.js"></script>
 <script>
   const pill = document.getElementById("pill");
   const canvas = document.getElementById("wave");
@@ -131,16 +125,33 @@
   const $ = (id) => document.getElementById(id);
 
   // ---------- Waveform ----------
-  const BARS = 26;
+  const BARS = 24;
   const history = new Array(BARS).fill(0);   // scrolling levels, newest on the right
   let target = 0, current = 0, mode = "idle", t = 0;
 
   function sizeCanvas() {
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = 140 * dpr; canvas.height = 24 * dpr;
+    canvas.width = 128 * dpr; canvas.height = 24 * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   sizeCanvas();
+
+  // ---------- Parrot ----------
+  const parrot = window.lottie && window.PARROT_ANIM
+    ? lottie.loadAnimation({
+        container: document.getElementById("parrot"),
+        renderer: "svg",
+        loop: true,
+        autoplay: false,
+        animationData: window.PARROT_ANIM,
+        rendererSettings: { viewBoxSize: "150 262 910 570", preserveAspectRatio: "xMidYMid meet" },
+      })
+    : null;
+  let parrotSpeed = 1;
+  function parrotTalk(on) {
+    if (!parrot) return;
+    if (on) { parrot.goToAndPlay(0, true); } else { parrot.pause(); }
+  }
 
   let lastPush = 0;
   function frame(now) {
@@ -150,13 +161,19 @@
       history.shift(); history.push(current); lastPush = now;
     }
     if (mode === "listening" || mode === "thinking") draw();
+    if (parrot && mode === "listening") {
+      // Beak speed follows your voice: slow when quiet, lively when you talk.
+      const want = 0.45 + current * 1.1;
+      parrotSpeed += (want - parrotSpeed) * 0.08;
+      parrot.setSpeed(parrotSpeed);
+    }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 
   function draw() {
-    ctx.clearRect(0, 0, 140, 24);
-    const gap = 140 / BARS, w = 2.6;
+    ctx.clearRect(0, 0, 128, 24);
+    const gap = 128 / BARS, w = 2.6;
     for (let i = 0; i < BARS; i++) {
       let v;
       if (mode === "thinking") {
@@ -183,6 +200,9 @@
     clearTimeout(collapseTimer);
     mode = name;
     pill.className = "pill " + name;
+    if (name === "listening") parrotTalk(true);
+    else if (name === "thinking") { if (parrot) parrot.setSpeed(0.35); }
+    else parrotTalk(false);
     if (holdMs) collapseTimer = setTimeout(() => setState("idle"), holdMs);
   }
   function message(text, isError, holdMs = 2600) {
@@ -209,7 +229,7 @@
         setState("setup");
         break;
       case "ready":
-        $("msg").textContent = "Ready · hold Ctrl + Shift + Space";
+        $("msg").textContent = "Ready on " + (ev.device || "your computer") + " · hold Ctrl + `";
         setState("message", 2400);
         break;
       case "listening":
@@ -249,7 +269,7 @@
     // Opened in a normal browser: run a little demo loop for design review.
     const demo = [
       [0, { kind: "setup", progress: 0.42 }],
-      [1800, { kind: "ready" }],
+      [1800, { kind: "ready", device: "RTX 3050" }],
       [4200, { kind: "listening" }],
       [7200, { kind: "thinking" }],
       [8400, { kind: "done", ms: 920, device: "GPU" }],

@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod log;
 mod model;
 mod paste;
 mod transcribe;
@@ -19,7 +20,18 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
 use transcribe::{Device, Engine, OutputLanguage};
 
 /// Hold to talk, release to paste.
-const HOTKEY_LABEL: &str = "Ctrl + Shift + Space";
+const HOTKEY_LABEL: &str = "Ctrl + `";
+
+// Ask laptop graphics drivers to run Parrot on the dedicated GPU (NVIDIA / AMD)
+// instead of the power-saving integrated one. build.rs exports these symbols.
+#[cfg(windows)]
+#[no_mangle]
+#[used]
+pub static NvOptimusEnablement: u32 = 1;
+#[cfg(windows)]
+#[no_mangle]
+#[used]
+pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 /// Anything shorter is treated as an accidental tap.
 const MIN_RECORDING: Duration = Duration::from_millis(350);
 
@@ -42,6 +54,9 @@ enum UiEvent {
 }
 
 fn emit(app: &AppHandle, ev: UiEvent) {
+    if let UiEvent::Error { message } = &ev {
+        plog!("Error shown: {message}");
+    }
     // Remember setup/ready states so the pill can catch up if it loads late.
     if matches!(ev, UiEvent::Setup { .. } | UiEvent::Loading | UiEvent::Ready { .. }) {
         if let Some(state) = app.try_state::<AppState>() {
@@ -226,10 +241,7 @@ fn boot_engine(app: AppHandle) {
         emit(&app, UiEvent::Loading);
         match Engine::load(&path) {
             Ok(engine) => {
-                let device = match engine.gpu_name() {
-                    Some(name) => format!("GPU · {name}"),
-                    None => "CPU".to_string(),
-                };
+                let device = engine.gpu_label().unwrap_or_else(|| "CPU".to_string());
                 let state = app.state::<AppState>();
                 *state.engine.lock().unwrap() = Some(engine);
                 *state.phase.lock().unwrap() = Phase::Ready;
@@ -267,6 +279,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let hint = MenuItem::with_id(app, "hint", format!("Hold {HOTKEY_LABEL} to dictate"), false, None::<&str>)?;
     let english = CheckMenuItem::with_id(app, "out_en", "Type in English", true, output == OutputLanguage::English, None::<&str>)?;
     let hinglish = CheckMenuItem::with_id(app, "out_hi", "Type in Hinglish (beta)", true, output == OutputLanguage::Hinglish, None::<&str>)?;
+    let open_log = MenuItem::with_id(app, "log", "Open log", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Parrot", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -277,6 +290,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &english,
             &hinglish,
             &PredefinedMenuItem::separator(app)?,
+            &open_log,
             &quit,
         ],
     )?;
@@ -293,6 +307,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "out_en" => set_output(app, OutputLanguage::English),
             "out_hi" => set_output(app, OutputLanguage::Hinglish),
+            "log" => {
+                if let Some(p) = log::path() {
+                    let _ = std::process::Command::new("notepad").arg(p).spawn();
+                }
+            }
             "quit" => app.exit(0),
             _ => {}
         })
@@ -317,7 +336,7 @@ fn place_pill(app: &AppHandle) {
 }
 
 fn main() {
-    let hotkey = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+    let hotkey = Shortcut::new(Some(Modifiers::CONTROL), Code::Backquote);
 
     tauri::Builder::default()
         .plugin(
@@ -337,6 +356,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![current_status])
         .setup(|app| {
             let handle = app.handle().clone();
+            if let Ok(dir) = handle.path().app_local_data_dir() {
+                log::init(&dir);
+            }
+            plog!("Parrot {} starting", env!("CARGO_PKG_VERSION"));
             let level_handle = handle.clone();
             let recorder = audio::Recorder::spawn(move |v| emit(&level_handle, UiEvent::Level { value: v }));
             let settings = load_settings(&handle);

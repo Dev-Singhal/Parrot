@@ -4,11 +4,24 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-pub const MODEL_FILE: &str = "ggml-large-v3-turbo-q5_0.bin";
+/// 8-bit version of large-v3-turbo: noticeably more accurate than the 5-bit one we
+/// started with, for ~300 MB more and a small speed cost.
+pub const MODEL_FILE: &str = "ggml-large-v3-turbo-q8_0.bin";
 const MODEL_URL: &str =
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin";
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin";
+/// Older model files we no longer use; deleted to free disk space.
+const OLD_MODELS: &[&str] = &["ggml-large-v3-turbo-q5_0.bin"];
 /// Anything smaller than this is a broken/partial download.
-const MIN_BYTES: u64 = 500 * 1024 * 1024;
+const MIN_BYTES: u64 = 800 * 1024 * 1024;
+
+/// Removes model files from earlier Parrot versions.
+pub fn remove_old(path: &Path) {
+    if let Some(dir) = path.parent() {
+        for old in OLD_MODELS {
+            let _ = fs::remove_file(dir.join(old));
+        }
+    }
+}
 
 pub fn model_path(data_dir: &Path) -> PathBuf {
     data_dir.join("models").join(MODEL_FILE)
@@ -33,7 +46,7 @@ pub fn download<F: FnMut(f32)>(path: &Path, mut on_progress: F) -> Result<(), St
         .send()
         .and_then(|r| r.error_for_status())
         .map_err(|e| format!("Could not download the speech model: {e}"))?;
-    let total = resp.content_length().unwrap_or(574_000_000);
+    let total = resp.content_length().unwrap_or(874_000_000);
 
     let mut file = File::create(&tmp).map_err(|e| format!("Could not save model: {e}"))?;
     let mut buf = vec![0u8; 1 << 16];

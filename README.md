@@ -8,7 +8,7 @@ Parrot runs entirely on your own computer. Your voice never leaves your laptop.
 ## How to use
 
 1. Install Parrot and open it. A small pill appears at the bottom of your screen, and a Parrot icon appears in the system tray.
-2. The first time, Parrot downloads its speech model (~575 MB, one time only).
+2. The first time, Parrot downloads its speech model (~875 MB, one time only).
 3. Click into any text box — ChatGPT, Claude, Slack, Word, WhatsApp, anywhere.
 4. **Hold <kbd>Ctrl</kbd> + <kbd>`</kbd>**, speak, then release. The text is typed for you.
 

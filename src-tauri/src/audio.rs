@@ -179,38 +179,91 @@ where
         .map_err(|e| format!("Could not open microphone: {e}"))
 }
 
-/// Resample with a simple averaging filter + linear interpolation.
-/// Good enough for speech recognition and keeps the app dependency-light.
+/// High-quality resampling (rubato). Falls back to simple interpolation if it fails.
 fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
     if input.is_empty() || from == to {
         return input.to_vec();
     }
+    resample_hq(input, from, to).unwrap_or_else(|| resample_linear(input, from, to))
+}
+
+fn resample_hq(input: &[f32], from: u32, to: u32) -> Option<Vec<f32>> {
+    use rubato::{FftFixedIn, Resampler};
+    const CHUNK: usize = 1024;
+    let mut r = FftFixedIn::<f32>::new(from as usize, to as usize, CHUNK, 2, 1).ok()?;
+    let delay = r.output_delay();
+    let mut out = Vec::with_capacity(input.len() * to as usize / from as usize + CHUNK);
+    let mut pos = 0;
+    while pos + CHUNK <= input.len() {
+        let o = r.process(&[&input[pos..pos + CHUNK]], None).ok()?;
+        out.extend_from_slice(&o[0]);
+        pos += CHUNK;
+    }
+    if pos < input.len() {
+        let o = r.process_partial(Some(&[&input[pos..]]), None).ok()?;
+        out.extend_from_slice(&o[0]);
+    }
+    // Flush what's still inside the filter.
+    let o = r.process_partial::<&[f32]>(None, None).ok()?;
+    out.extend_from_slice(&o[0]);
+    let expected = (input.len() as u64 * to as u64 / from as u64) as usize;
+    let start = delay.min(out.len());
+    let end = (start + expected).min(out.len());
+    Some(out[start..end].to_vec())
+}
+
+fn resample_linear(input: &[f32], from: u32, to: u32) -> Vec<f32> {
     let ratio = from as f64 / to as f64;
-    // Box-filter to roughly band-limit before decimating.
-    let win = ratio.floor().max(1.0) as usize;
-    let smoothed: Vec<f32> = if win > 1 {
-        let mut out = Vec::with_capacity(input.len());
-        let mut acc = 0.0f32;
-        for i in 0..input.len() {
-            acc += input[i];
-            if i >= win {
-                acc -= input[i - win];
-            }
-            out.push(acc / win.min(i + 1) as f32);
-        }
-        out
-    } else {
-        input.to_vec()
-    };
     let out_len = (input.len() as f64 / ratio) as usize;
-    let mut out = Vec::with_capacity(out_len);
-    for i in 0..out_len {
-        let pos = i as f64 * ratio;
-        let idx = pos as usize;
-        let frac = (pos - idx as f64) as f32;
-        let a = smoothed[idx.min(smoothed.len() - 1)];
-        let b = smoothed[(idx + 1).min(smoothed.len() - 1)];
-        out.push(a + (b - a) * frac);
+    (0..out_len)
+        .map(|i| {
+            let pos = i as f64 * ratio;
+            let idx = pos as usize;
+            let frac = (pos - idx as f64) as f32;
+            let a = input[idx.min(input.len() - 1)];
+            let b = input[(idx + 1).min(input.len() - 1)];
+            a + (b - a) * frac
+        })
+        .collect()
+}
+
+/// Cleans up a 16 kHz recording before recognition:
+/// - trims silence at the start and end (silence is where Whisper tends to invent or
+///   repeat words), keeping a little padding;
+/// - evens out the volume so quiet speech is as clear as loud speech.
+pub fn prepare(samples: &[f32]) -> Vec<f32> {
+    const WIN: usize = 320; // 20 ms
+    if samples.len() < WIN * 4 {
+        return samples.to_vec();
+    }
+    let energies: Vec<f32> = samples
+        .chunks(WIN)
+        .map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt())
+        .collect();
+    // Noise floor = quiet 10th percentile; speech is well above it.
+    let mut sorted = energies.clone();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let floor = sorted[sorted.len() / 10];
+    let loudest = sorted[sorted.len() - 1];
+    let threshold = (floor * 3.0).max(loudest * 0.08).max(0.004);
+
+    let first = energies.iter().position(|&e| e > threshold);
+    let last = energies.iter().rposition(|&e| e > threshold);
+    let (Some(first), Some(last)) = (first, last) else {
+        return Vec::new(); // nothing but silence
+    };
+    let pad = 15; // 300 ms either side
+    let a = first.saturating_sub(pad) * WIN;
+    let b = ((last + 1 + pad) * WIN).min(samples.len());
+    let mut out = samples[a..b].to_vec();
+
+    // Remove DC offset, then normalise peak to ~0.9 (max 8x boost).
+    let mean = out.iter().sum::<f32>() / out.len() as f32;
+    out.iter_mut().for_each(|x| *x -= mean);
+    let peak = out.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    if peak > 1e-4 {
+        let gain = (0.9 / peak).min(8.0);
+        out.iter_mut().for_each(|x| *x *= gain);
     }
     out
 }

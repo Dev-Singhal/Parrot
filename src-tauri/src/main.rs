@@ -186,13 +186,18 @@ fn on_release(app: &AppHandle) {
             return finish(&app);
         }
 
+        let samples = audio::prepare(&recording.samples);
+        if samples.len() < (audio::TARGET_RATE as usize / 4) {
+            emit(&app, UiEvent::Nothing);
+            return finish(&app);
+        }
         emit(&app, UiEvent::Thinking);
         let lang = state.settings.lock().unwrap().output;
         let t0 = Instant::now();
         let result = {
             let mut guard = state.engine.lock().unwrap();
             match guard.as_mut() {
-                Some(engine) => engine.transcribe(&recording.samples, lang),
+                Some(engine) => engine.transcribe(&samples, lang),
                 None => Err("Speech model isn't loaded yet".into()),
             }
         };
@@ -227,7 +232,7 @@ fn boot_engine(app: AppHandle) {
         };
         let path = model::model_path(&data_dir);
         if !model::is_ready(&path) {
-            set_status(&app, "Downloading speech model (one time, ~575 MB)…");
+            set_status(&app, "Downloading speech model (one time, ~875 MB)…");
             emit(&app, UiEvent::Setup { progress: 0.0 });
             let app2 = app.clone();
             if let Err(e) = model::download(&path, |p| emit(&app2, UiEvent::Setup { progress: p })) {
@@ -237,6 +242,7 @@ fn boot_engine(app: AppHandle) {
             }
         }
 
+        model::remove_old(&path);
         set_status(&app, "Loading speech model…");
         emit(&app, UiEvent::Loading);
         match Engine::load(&path) {

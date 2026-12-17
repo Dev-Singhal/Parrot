@@ -11,8 +11,12 @@
 //! - The working buffers ("state") are created once and reused instead of per dictation.
 //! - A short warm-up run at startup compiles the GPU shaders, so your first real
 //!   dictation isn't the slow one.
-//! - Whisper normally processes a fixed 30 s window even for a 3 s clip. We shrink that
-//!   window to the clip length (+ margin), which makes short dictations much faster.
+//!
+//! Accuracy notes (v0.1.2):
+//! - Beam search on the GPU: Whisper considers 5 candidate wordings instead of 1.
+//! - We no longer shrink Whisper's 30 s window — that saved time but made Whisper
+//!   repeat phrases. Repeats are also cleaned up afterwards as a safety net.
+//! - If a decode looks garbled, Whisper retries it with a little randomness.
 
 use crate::plog;
 use serde::{Deserialize, Serialize};
@@ -103,13 +107,14 @@ impl Engine {
     /// One silent run so GPU shaders are compiled before the first real dictation.
     fn warm_up(&mut self) {
         let silence = vec![0.0f32; 16_000];
+        let beam = self.gpu.is_some();
         let t0 = Instant::now();
         let target = match (&mut self.gpu, &mut self.cpu) {
             (Some(g), _) => &mut g.loaded.state,
             (None, Some(c)) => &mut c.state,
             _ => return,
         };
-        let _ = run(target, &silence, OutputLanguage::English);
+        let _ = run(target, &silence, OutputLanguage::English, beam);
         plog!("Warm-up done in {} ms", t0.elapsed().as_millis());
     }
 
@@ -136,10 +141,10 @@ impl Engine {
         let device = self.pick_device();
         let t0 = Instant::now();
         let first = match device {
-            Device::Gpu => run(&mut self.gpu.as_mut().unwrap().loaded.state, samples, lang),
+            Device::Gpu => run(&mut self.gpu.as_mut().unwrap().loaded.state, samples, lang, true),
             Device::Cpu => {
                 self.ensure_cpu()?;
-                run(&mut self.cpu.as_mut().unwrap().state, samples, lang)
+                run(&mut self.cpu.as_mut().unwrap().state, samples, lang, false)
             }
         };
         let result = match (first, device) {
@@ -148,7 +153,7 @@ impl Engine {
             (Err(e), Device::Gpu) => {
                 plog!("GPU transcription failed: {e} → retrying on CPU");
                 self.ensure_cpu()?;
-                run(&mut self.cpu.as_mut().unwrap().state, samples, lang).map(|t| (t, Device::Cpu))
+                run(&mut self.cpu.as_mut().unwrap().state, samples, lang, false).map(|t| (t, Device::Cpu))
             }
             (Err(e), Device::Cpu) => Err(e),
         };
@@ -230,8 +235,13 @@ fn free_vram(device_id: i32) -> Option<usize> {
         .filter(|f| *f > 0)
 }
 
-fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage) -> Result<String, String> {
-    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage, beam: bool) -> Result<String, String> {
+    let strategy = if beam {
+        SamplingStrategy::BeamSearch { beam_size: 5, patience: -1.0 }
+    } else {
+        SamplingStrategy::Greedy { best_of: 2 }
+    };
+    let mut params = FullParams::new(strategy);
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     params.set_n_threads(threads as i32);
     params.set_print_special(false);
@@ -242,8 +252,10 @@ fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage) -> Resul
     params.set_no_context(true);
     params.set_suppress_blank(true);
     params.set_suppress_nst(true);
-    // No retries at higher "temperature": they can triple the time on unclear audio.
-    params.set_temperature_inc(0.0);
+    // Retry garbled/looping decodes with a bit of randomness (Whisper's own safety net).
+    params.set_temperature_inc(0.2);
+    params.set_entropy_thold(2.4);
+    params.set_logprob_thold(-1.0);
     // Both modes ask Whisper for Latin-script output. The example sentence ("prompt")
     // nudges the style: proper English, or romanized Hinglish as spoken.
     // This is an early approximation — the local LLM in v1 makes the toggle reliable.
@@ -263,10 +275,11 @@ fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage) -> Resul
     if audio.len() < min_len {
         audio.resize(min_len, 0.0);
     }
-    // Shrink the 30-second window to this clip (50 frames per second + margin).
-    let secs = audio.len() as f32 / 16_000.0;
-    let audio_ctx = ((secs * 50.0) as i32 + 128).clamp(256, 1500);
-    params.set_audio_ctx(audio_ctx);
+    // A normal dictation fits in one 30 s window: decode it as a single segment,
+    // which avoids the same sentence being produced twice across segments.
+    if audio.len() < 16_000 * 28 {
+        params.set_single_segment(true);
+    }
 
     state.full(params, &audio).map_err(|e| e.to_string())?;
 
@@ -278,7 +291,47 @@ fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage) -> Resul
             }
         }
     }
-    Ok(clean(&text))
+    Ok(remove_repeats(&clean(&text)))
+}
+
+/// Safety net for Whisper's "stuck record" habit:
+/// "send the report send the report send the report" → "send the report".
+/// Only phrases of 2+ words repeated back-to-back, or a single word said 3+ times,
+/// are collapsed, so natural repeats like "very very" survive.
+fn remove_repeats(text: &str) -> String {
+    let mut words: Vec<&str> = text.split_whitespace().collect();
+    let norm = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        'outer: for n in (1..=12).rev() {
+            if words.len() < n * 2 {
+                continue;
+            }
+            let mut i = 0;
+            while i + n * 2 <= words.len() {
+                let same = |a: usize, b: usize| (0..n).all(|k| norm(words[a + k]) == norm(words[b + k]));
+                if same(i, i + n) {
+                    // Count how many times it repeats in a row.
+                    let mut reps = 2;
+                    while i + n * (reps + 1) <= words.len() && same(i, i + n * reps) {
+                        reps += 1;
+                    }
+                    if n >= 2 || reps >= 3 {
+                        // Keep the first copy (original capitalisation) but end it the
+                        // way the last copy ends (its punctuation).
+                        let last_word = words[i + n * reps - 1];
+                        words.drain(i + n..i + n * reps);
+                        words[i + n - 1] = last_word;
+                        changed = true;
+                        break 'outer;
+                    }
+                }
+                i += 1;
+            }
+        }
+    }
+    words.join(" ")
 }
 
 /// Removes Whisper artefacts like "[BLANK_AUDIO]" and stray whitespace.

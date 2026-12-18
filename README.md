@@ -7,7 +7,7 @@ Parrot runs entirely on your own computer. Your voice never leaves your laptop.
 
 ## How to use
 
-1. Install Parrot and open it. A small pill appears at the bottom of your screen, and a Parrot icon appears in the system tray.
+1. Install Parrot and open it (tick "Create desktop shortcut" at the end of the installer). The Parrot widget opens: shortcuts, language, your words, and pill position all live there. Closing it keeps Parrot running in the background; open Parrot again any time to bring it back.
 2. The first time, Parrot downloads its speech model (~875 MB, one time only).
 3. Click into any text box — ChatGPT, Claude, Slack, Word, WhatsApp, anywhere.
 4. **Hold <kbd>Ctrl</kbd> + <kbd>`</kbd>**, speak, then release. The text is typed for you.
@@ -28,7 +28,8 @@ Tap <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>`</kbd> (or use the tray menu) to 
 | v0.1 | Hold-to-talk, local Whisper on GPU with CPU fallback, paste at cursor, English / Hinglish toggle, animated pill |
 | v0.2 | **AI cleanup** for English: removes "um"s, applies spoken corrections ("five hours, actually no, three" → "3 hours"), formats numbers and times |
 | v0.3 | **Dedicated Hinglish speech model** ([Oriserve Whisper-Hindi2Hinglish-Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex)) that writes Roman Hinglish directly |
-| v0.4 (now) | **Settings window**: personal word library (with "often misheard as" fixes), custom hotkeys, pill position |
+| v0.4 | Settings window: personal word library (with "often misheard as" fixes), custom hotkeys, pill position |
+| v0.5 (now) | **Parrot widget** opens from the Start menu / desktop shortcut, drag-and-drop pill placement, macaw app icon |
 | Next | **Prompt** mode (turns rambling into a clear AI prompt) |
 | Later | Custom hotkey, personal dictionary, motion polish, settings window |
 

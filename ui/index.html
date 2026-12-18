@@ -26,10 +26,15 @@
     -webkit-font-smoothing: antialiased;
   }
   body { display: flex; align-items: flex-end; justify-content: center; padding: 0 12px 18px; }
-  /* Pill position (set from Settings): top/bottom × left/center/right */
-  body.v-top { align-items: flex-start; padding-top: 10px; padding-bottom: 0; }
-  body.h-left { justify-content: flex-start; }
-  body.h-right { justify-content: flex-end; }
+  /* Move mode: the whole pill is a drag handle. */
+  .pill.moving {
+    height: 40px; padding: 0 16px; opacity: 1; cursor: grab;
+    border: 1.5px dashed rgba(139,224,78,0.7);
+  }
+  .pill.moving:active { cursor: grabbing; }
+  .pill.moving .p-move { display: flex; }
+  .grip { display: grid; grid-template-columns: repeat(2, 3px); gap: 3px; }
+  .grip i { width: 3px; height: 3px; border-radius: 50%; background: var(--green); }
 
   /* The pill morphs between states by changing its size. */
   .pill {
@@ -127,6 +132,10 @@
       <span id="setupPct" class="pct"></span>
     </div>
     <div class="part p-msg"><span id="msg"></span></div>
+    <div class="part p-move">
+      <span class="grip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <span>Drag me anywhere</span>
+    </div>
   </div>
 
 <script src="lottie_light.min.js"></script>
@@ -210,7 +219,7 @@
   // ---------- State changes ----------
   let collapseTimer = null;
   // Size the pill to whatever is inside it (springs via the CSS width transition).
-  const PART_FOR = { listening: ".p-wave", thinking: ".p-wave", done: ".p-done", setup: ".p-setup", message: ".p-msg" };
+  const PART_FOR = { listening: ".p-wave", thinking: ".p-wave", done: ".p-done", setup: ".p-setup", message: ".p-msg", moving: ".p-move" };
   function fit() {
     const sel = PART_FOR[mode];
     if (!sel) { pill.style.width = ""; return; }
@@ -240,6 +249,7 @@
   }
 
   function handle(ev) {
+    if (mode === "moving" && ev.kind !== "level") return;
     switch (ev.kind) {
       case "setup": {
         const pct = Math.round((ev.progress || 0) * 100);
@@ -298,14 +308,15 @@
   if (T) {
     T.event.listen("parrot", (e) => handle(e.payload));
     T.core.invoke("current_status").then((ev) => ev && handle(ev)).catch(() => {});
-    const applyLayout = (l) => {
-      if (!l) return;
-      document.body.classList.toggle("v-top", l.vertical === "top");
-      document.body.classList.toggle("h-left", l.horizontal === "left");
-      document.body.classList.toggle("h-right", l.horizontal === "right");
-    };
-    T.core.invoke("pill_layout").then(applyLayout).catch(() => {});
-    T.event.listen("parrot-layout", (e) => applyLayout(e.payload));
+    // Move mode (from the widget): drag the pill to where you want it.
+    let moving = false;
+    T.event.listen("pill-move", (e) => {
+      moving = !!e.payload;
+      setState(moving ? "moving" : "idle");
+    });
+    pill.addEventListener("mousedown", (e) => {
+      if (moving && e.button === 0) T.window.getCurrentWindow().startDragging();
+    });
   } else {
     // Opened in a normal browser: run a little demo loop for design review.
     const demo = [

@@ -111,8 +111,9 @@ pub struct Settings {
     /// Personal word library.
     #[serde(default)]
     pub words: Vec<words::WordEntry>,
+    /// Where you dragged the pill (screen pixels); None = bottom centre.
     #[serde(default)]
-    pub pill_position: settings::PillPosition,
+    pub pill_xy: Option<(i32, i32)>,
 }
 
 impl Default for Settings {
@@ -123,7 +124,7 @@ impl Default for Settings {
             talk_hotkey: default_talk(),
             switch_hotkey: default_switch(),
             words: Vec::new(),
-            pill_position: settings::PillPosition::default(),
+            pill_xy: None,
         }
     }
 }
@@ -163,14 +164,16 @@ pub struct AppState {
     /// (hold-to-talk, switch-language) as currently registered.
     hotkeys: Mutex<(Shortcut, Shortcut)>,
     hint_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    /// True while the pill can be dragged around (from the widget).
+    moving_pill: Mutex<bool>,
     started_at: Mutex<Option<Instant>>,
     recorder: audio::Recorder,
     engine: Arc<Mutex<Option<Engine>>>,
     pub settings: Mutex<Settings>,
-    status_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    pub status_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     english_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     hinglish_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
-    cleanup_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    pub cleanup_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     last_status: Mutex<Option<UiEvent>>,
     cleaner: Mutex<Option<cleanup::Cleanup>>,
     /// Which speech model is currently loaded.
@@ -181,6 +184,7 @@ fn set_status(app: &AppHandle, text: &str) {
     if let Some(item) = app.state::<AppState>().status_item.lock().unwrap().as_ref() {
         let _ = item.set_text(text);
     }
+    let _ = app.emit_to("settings", "parrot-status", text.to_string());
 }
 
 // ---------- Hotkey flow ----------
@@ -425,7 +429,7 @@ fn download_with_progress(
 
 // ---------- Tray menu ----------
 
-fn set_output(app: &AppHandle, lang: OutputLanguage) {
+pub fn set_output(app: &AppHandle, lang: OutputLanguage) {
     let state = app.state::<AppState>();
     {
         let mut s = state.settings.lock().unwrap();
@@ -444,6 +448,7 @@ fn set_output(app: &AppHandle, lang: OutputLanguage) {
         OutputLanguage::Hinglish => "Hinglish",
     };
     plog!("Switched to {name}");
+    let _ = app.emit_to("settings", "parrot-language", if lang == OutputLanguage::Hinglish { "hinglish" } else { "english" });
     emit(app, UiEvent::Info { message: format!("Switched to {name}") });
 
     // Swap the speech model if a different one is needed (after any dictation in progress).
@@ -547,6 +552,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 fn main() {
     tauri::Builder::default()
+        // Opening Parrot again (Start menu / desktop shortcut) just shows the widget.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            settings::open_window(app);
+        }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
@@ -570,25 +579,39 @@ fn main() {
         )
         // The settings window hides instead of closing, so Parrot keeps running.
         .on_window_event(|window, event| {
+            if window.label() == "pill" {
+                if let WindowEvent::Moved(pos) = event {
+                    let app = window.app_handle();
+                    if *app.state::<AppState>().moving_pill.lock().unwrap() {
+                        settings::save_pill_xy(app, pos.x, pos.y);
+                    }
+                }
+            }
             if window.label() == "settings" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
-                    // In case it was closed mid-way through recording a new shortcut.
+                    // In case it was closed mid-way through recording a shortcut or moving the pill.
                     let app = window.app_handle().clone();
-                    settings::pause_hotkeys(app, false);
+                    settings::pause_hotkeys(app.clone(), false);
+                    if *app.state::<AppState>().moving_pill.lock().unwrap() {
+                        settings::move_pill(app, false);
+                    }
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
             current_status,
             settings::get_settings,
-            settings::pill_layout,
             settings::save_word,
             settings::remove_word,
             settings::pause_hotkeys,
             settings::set_hotkey,
-            settings::set_pill_position
+            settings::move_pill,
+            settings::reset_pill,
+            settings::set_language,
+            settings::set_cleanup,
+            settings::quit_parrot
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -606,6 +629,7 @@ fn main() {
                     settings::parse(settings::DEFAULT_SWITCH).unwrap(),
                 )),
                 hint_item: Mutex::new(None),
+                moving_pill: Mutex::new(false),
                 started_at: Mutex::new(None),
                 recorder,
                 engine: Arc::new(Mutex::new(None)),
@@ -621,6 +645,8 @@ fn main() {
             build_tray(&handle)?;
             settings::register_from_settings(&handle);
             settings::place_pill(&handle);
+            // Launching Parrot opens its widget.
+            settings::open_window(&handle);
             boot_engine(handle);
             Ok(())
         })

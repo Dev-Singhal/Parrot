@@ -233,7 +233,7 @@ fn on_release(app: &AppHandle) {
                     }
                 }
             }
-            (format::fix_times(&text), device)
+            (format::apply(&text), device)
         });
         let ms = t0.elapsed().as_millis();
 

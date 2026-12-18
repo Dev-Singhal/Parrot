@@ -1,5 +1,77 @@
 //! Small, predictable text fixes applied after recognition (and after AI cleanup).
 
+/// All fixes, in order.
+pub fn apply(text: &str) -> String {
+    fix_times(&group_numbers(text))
+}
+
+/// Adds thousands separators:
+/// - money: "$2500" → "$2,500", "₹150000" → "₹1,50,000" (Indian grouping for rupees)
+/// - plain numbers with 5+ digits: "25000" → "25,000" (4-digit numbers are left
+///   alone so years like 2026 don't become "2,026")
+pub fn group_numbers(text: &str) -> String {
+    text.split(' ')
+        .map(|w| {
+            // Split into prefix (currency), digits, and the rest ("2500." / "2500.75,").
+            let (prefix, rest) = split_currency(w);
+            let digits_len = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+            if digits_len == 0 {
+                return w.to_string();
+            }
+            let (digits, tail) = rest.split_at(digits_len);
+            // Leave things like "2500x", "3500mAh", or already-grouped "2,500" alone.
+            if tail.starts_with(|c: char| c.is_alphanumeric() || c == ',' && tail[1..].starts_with(|d: char| d.is_ascii_digit())) {
+                return w.to_string();
+            }
+            let money = !prefix.is_empty();
+            if (money && digits_len >= 4) || digits_len >= 5 {
+                let indian = prefix == "₹" || prefix.eq_ignore_ascii_case("rs") || prefix.eq_ignore_ascii_case("rs.");
+                format!("{prefix}{}{tail}", if indian { group_indian(digits) } else { group_western(digits) })
+            } else {
+                w.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn split_currency(w: &str) -> (&str, &str) {
+    for p in ["$", "€", "£", "₹", "Rs.", "Rs", "rs.", "rs"] {
+        if let Some(rest) = w.strip_prefix(p) {
+            if rest.starts_with(|c: char| c.is_ascii_digit()) {
+                return (p, rest);
+            }
+        }
+    }
+    ("", w)
+}
+
+fn group_western(d: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn group_indian(d: &str) -> String {
+    if d.len() <= 3 {
+        return d.to_string();
+    }
+    let (head, last3) = d.split_at(d.len() - 3);
+    let mut out = String::new();
+    for (i, c) in head.chars().enumerate() {
+        if i > 0 && (head.len() - i) % 2 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("{out},{last3}")
+}
+
 /// "7 am" / "7am" / "7:30 p.m." → "7 AM" / "7 AM" / "7:30 PM"
 pub fn fix_times(text: &str) -> String {
     let words: Vec<&str> = text.split(' ').collect();
@@ -82,7 +154,17 @@ fn split_attached(s: &str) -> Option<(String, &'static str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::fix_times;
+    use super::{fix_times, group_numbers};
+    #[test]
+    fn numbers() {
+        assert_eq!(group_numbers("I need $2500 by Friday."), "I need $2,500 by Friday.");
+        assert_eq!(group_numbers("Pay ₹150000 today"), "Pay ₹1,50,000 today");
+        assert_eq!(group_numbers("about 25000 users, in 2026."), "about 25,000 users, in 2026.");
+        assert_eq!(group_numbers("$1250000.50"), "$1,250,000.50");
+        assert_eq!(group_numbers("already $2,500"), "already $2,500");
+        assert_eq!(group_numbers("a 5000mAh battery"), "a 5000mAh battery");
+        assert_eq!(group_numbers("room 404"), "room 404");
+    }
     #[test]
     fn times() {
         assert_eq!(fix_times("Meet at 7 am tomorrow."), "Meet at 7 AM tomorrow.");

@@ -26,8 +26,9 @@ Right-click the tray icon to switch between **English** and **Hinglish (beta)** 
 | Version | What's in it |
 |---|---|
 | v0.1 | Hold-to-talk, local Whisper on GPU with CPU fallback, paste at cursor, English / Hinglish toggle, animated pill |
-| v0.2 (now) | **AI cleanup** for English: removes "um"s, applies spoken corrections ("five hours, actually no, three" → "3 hours"), formats numbers and times |
-| Next | **Prompt** mode (turns rambling into a clear AI prompt), reliable Hinglish cleanup, personal word list |
+| v0.2 | **AI cleanup** for English: removes "um"s, applies spoken corrections ("five hours, actually no, three" → "3 hours"), formats numbers and times |
+| v0.3 (now) | **Dedicated Hinglish speech model** ([Oriserve Whisper-Hindi2Hinglish-Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex)) that writes Roman Hinglish directly |
+| Next | **Prompt** mode (turns rambling into a clear AI prompt), personal word list |
 | Later | Custom hotkey, personal dictionary, motion polish, settings window |
 
 ## Tech

@@ -261,19 +261,18 @@ fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage, beam: bo
     params.set_temperature_inc(0.2);
     params.set_entropy_thold(2.4);
     params.set_logprob_thold(-1.0);
-    // English: recognise as English.
-    // Hinglish: recognise as Hindi (written in Devanagari, which Whisper is much better
-    // at), then translit.rs spells it in Roman Hinglish. The example sentence ("prompt")
-    // shows Whisper the style: punctuation, and English office words written as they
-    // sound, which translit.rs then maps back to English (मीटिंग → meeting).
+    // English: the standard model, recognising English.
+    // Hinglish: a separate model fine-tuned on Indian Hindi/Hinglish speech that writes
+    // Roman Hinglish directly (translit.rs still converts any Devanagari it emits).
     match lang {
         OutputLanguage::English => {
             params.set_language(Some("en"));
             params.set_initial_prompt("Hello, this is a clear and well-punctuated English dictation.");
         }
         OutputLanguage::Hinglish => {
-            params.set_language(Some("hi"));
-            params.set_initial_prompt("हाँ, ठीक है। मैं कल ऑफिस जाऊँगा और मीटिंग के बाद रिपोर्ट भेज दूँगा।");
+            // The Hinglish model (Oriserve Apex) was trained to write romanized Hinglish
+            // under the English language tag. No example sentence: it already knows the style.
+            params.set_language(Some("en"));
         }
     }
 

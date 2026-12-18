@@ -26,6 +26,17 @@ pub const SPEECH: ModelSpec = ModelSpec {
     label: "speech model",
 };
 
+/// Oriserve Whisper-Hindi2Hinglish-Apex (Apache-2.0), converted for whisper.cpp.
+/// A Whisper fine-tune that writes Hindi / Hinglish speech directly in Roman script,
+/// with roughly 40% fewer errors than standard Whisper on Hindi test sets.
+pub const HINGLISH: ModelSpec = ModelSpec {
+    file: "ggml-apex-hinglish-q8_0.bin",
+    url: "https://huggingface.co/gouravg8/gtm-hi2hing-ggml/resolve/main/ggml-apex-hinglish-q8_0.bin",
+    min_bytes: 800 * 1024 * 1024,
+    approx_bytes: 874_000_000,
+    label: "Hinglish speech model",
+};
+
 pub const CLEANUP: ModelSpec = ModelSpec {
     file: "cleanup-1-q8_0.gguf",
     url: "https://huggingface.co/spokenly/cleanup-1-gguf/resolve/main/cleanup-1-q8_0.gguf",

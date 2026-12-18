@@ -139,6 +139,8 @@ struct AppState {
     cleanup_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     last_status: Mutex<Option<UiEvent>>,
     cleaner: Mutex<Option<cleanup::Cleanup>>,
+    /// Which speech model is currently loaded.
+    loaded_lang: Mutex<Option<OutputLanguage>>,
 }
 
 fn set_status(app: &AppHandle, text: &str) {
@@ -272,34 +274,11 @@ fn boot_engine(app: AppHandle) {
         };
         model::remove_old(&data_dir);
 
-        // 1) Speech model
-        let path = model::path(&data_dir, &model::SPEECH);
-        if !model::is_ready(&path, &model::SPEECH) {
-            set_status(&app, "Downloading speech model (one time, ~875 MB)…");
-            if let Err(e) = download_with_progress(&app, &path, &model::SPEECH, "Setting up Parrot") {
-                set_status(&app, "Setup failed — restart Parrot to retry");
-                emit(&app, UiEvent::Error { message: e });
-                return;
-            }
-        }
-        set_status(&app, "Loading speech model…");
-        emit(&app, UiEvent::Loading);
-        let gpu_name = match Engine::load(&path) {
-            Ok(engine) => {
-                let device = engine.gpu_label().unwrap_or_else(|| "CPU".to_string());
-                let full = engine.gpu_full_name();
-                let state = app.state::<AppState>();
-                *state.engine.lock().unwrap() = Some(engine);
-                *state.phase.lock().unwrap() = Phase::Ready;
-                set_status(&app, &format!("Ready on {device} — hold {HOTKEY_LABEL}"));
-                emit(&app, UiEvent::Ready { device });
-                full
-            }
-            Err(e) => {
-                set_status(&app, "Could not load speech model");
-                emit(&app, UiEvent::Error { message: e });
-                return;
-            }
+        // 1) Speech model for the chosen language (English or Hinglish).
+        let lang = app.state::<AppState>().settings.lock().unwrap().output;
+        let gpu_name = match load_speech(&app, lang) {
+            Ok(full) => full,
+            Err(()) => return,
         };
 
         // 2) AI cleanup model (Parrot already works while this sets up).
@@ -326,6 +305,57 @@ fn boot_engine(app: AppHandle) {
             Err(e) => plog!("AI cleanup unavailable: {e}"),
         }
     });
+}
+
+/// Downloads (if needed) and loads the speech model for `lang`, replacing whatever was
+/// loaded before. Only one speech model is kept on the GPU at a time.
+/// Returns the GPU's full name (used to put the cleanup model on the same GPU).
+fn load_speech(app: &AppHandle, lang: OutputLanguage) -> Result<Option<String>, ()> {
+    let state = app.state::<AppState>();
+    let fail = |msg: String| {
+        set_status(app, "Could not load speech model — restart Parrot to retry");
+        emit(app, UiEvent::Error { message: msg });
+    };
+    let Ok(data_dir) = app.path().app_local_data_dir() else {
+        fail("No data folder".into());
+        return Err(());
+    };
+    let (spec, first_label) = match lang {
+        OutputLanguage::English => (&model::SPEECH, "Setting up Parrot"),
+        OutputLanguage::Hinglish => (&model::HINGLISH, "Downloading Hinglish model"),
+    };
+    let path = model::path(&data_dir, spec);
+    if !model::is_ready(&path, spec) {
+        if let Err(e) = download_with_progress(app, &path, spec, first_label) {
+            fail(e);
+            return Err(());
+        }
+    }
+    set_status(app, "Loading speech model…");
+    emit(app, UiEvent::Loading);
+    // Free the old model's GPU memory before loading the new one.
+    *state.engine.lock().unwrap() = None;
+    match Engine::load(&path) {
+        Ok(engine) => {
+            let device = engine.gpu_label().unwrap_or_else(|| "CPU".to_string());
+            let full = engine.gpu_full_name();
+            *state.engine.lock().unwrap() = Some(engine);
+            *state.loaded_lang.lock().unwrap() = Some(lang);
+            *state.phase.lock().unwrap() = Phase::Ready;
+            let which = match lang {
+                OutputLanguage::English => "English",
+                OutputLanguage::Hinglish => "Hinglish",
+            };
+            plog!("{which} speech model ready ({})", spec.file);
+            set_status(app, &format!("{which} · ready on {device} — hold {HOTKEY_LABEL}"));
+            emit(app, UiEvent::Ready { device });
+            Ok(full)
+        }
+        Err(e) => {
+            fail(e);
+            Err(())
+        }
+    }
 }
 
 /// Downloads a model, showing progress in the pill when Parrot isn't busy dictating.
@@ -366,6 +396,34 @@ fn set_output(app: &AppHandle, lang: OutputLanguage) {
     if let Some(i) = state.hinglish_item.lock().unwrap().as_ref() {
         let _ = i.set_checked(lang == OutputLanguage::Hinglish);
     };
+
+    // Swap the speech model if a different one is needed (after any dictation in progress).
+    if *state.loaded_lang.lock().unwrap() == Some(lang) {
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let mut waited = 0;
+        loop {
+            {
+                let mut phase = state.phase.lock().unwrap();
+                if *phase == Phase::Ready || waited > 120 {
+                    *phase = Phase::Starting;
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(250));
+            waited += 1;
+        }
+        // The user may have toggled back meanwhile.
+        let want = state.settings.lock().unwrap().output;
+        if *state.loaded_lang.lock().unwrap() == Some(want) {
+            *state.phase.lock().unwrap() = Phase::Ready;
+            return;
+        }
+        let _ = load_speech(&app, want);
+    });
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -486,6 +544,7 @@ fn main() {
                 cleanup_item: Mutex::new(None),
                 last_status: Mutex::new(None),
                 cleaner: Mutex::new(None),
+                loaded_lang: Mutex::new(None),
             });
             build_tray(&handle)?;
             place_pill(&handle);

@@ -226,7 +226,17 @@ fn load_gpu(model_path: &Path) -> Result<GpuEngine, String> {
     Ok(GpuEngine { loaded, device_id: dev.id, name: dev.name.clone() })
 }
 
-#[cfg(not(feature = "gpu"))]
+/// Apple Silicon: whisper.cpp runs on the Mac's GPU through Metal.
+#[cfg(all(feature = "metal", not(feature = "gpu")))]
+fn load_gpu(model_path: &Path) -> Result<GpuEngine, String> {
+    let mut p = WhisperContextParameters::default();
+    p.use_gpu(true).flash_attn(false);
+    let loaded = Loaded::new(model_path, p)?;
+    plog!("Using Apple GPU (Metal)");
+    Ok(GpuEngine { loaded, device_id: 0, name: "Apple GPU".into() })
+}
+
+#[cfg(not(any(feature = "gpu", feature = "metal")))]
 fn load_gpu(_model_path: &Path) -> Result<GpuEngine, String> {
     Err("This build has no GPU support".into())
 }

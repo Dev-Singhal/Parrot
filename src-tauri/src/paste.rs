@@ -18,9 +18,14 @@ pub fn paste(text: &str) -> Result<(), String> {
     // Only Ctrl+V. (Earlier versions also sent "release Alt/Shift/Win" first; a stray
     // Alt release makes Chrome and other apps move focus to their menu, so the paste
     // landed in the wrong place.)
-    enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
+    // Paste is Cmd+V on Mac, Ctrl+V elsewhere.
+    #[cfg(target_os = "macos")]
+    let paste_mod = Key::Meta;
+    #[cfg(not(target_os = "macos"))]
+    let paste_mod = Key::Control;
+    enigo.key(paste_mod, Direction::Press).map_err(|e| e.to_string())?;
     let r = enigo.key(Key::Unicode('v'), Direction::Click);
-    enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string())?;
+    enigo.key(paste_mod, Direction::Release).map_err(|e| e.to_string())?;
     r.map_err(|e| e.to_string())?;
 
     // Give the target app time to read the clipboard before restoring it.

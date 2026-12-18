@@ -103,6 +103,14 @@ impl Cleanup {
         cmd.arg("-m").arg(model)
             .args(["--host", "127.0.0.1", "--port", &PORT.to_string()])
             .args(["-c", "4096", "-np", "1"]);
+        // Macs: llama.cpp uses the GPU through Metal automatically.
+        #[cfg(target_os = "macos")]
+        let device = {
+            let _ = chosen;
+            cmd.args(["-ngl", "99"]);
+            "Apple GPU".to_string()
+        };
+        #[cfg(not(target_os = "macos"))]
         let device = match chosen {
             Some((id, name)) => {
                 cmd.args(["--device", id.as_str(), "-ngl", "99"]);

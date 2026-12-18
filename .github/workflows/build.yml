@@ -1,4 +1,4 @@
-name: Build Windows installer
+name: Build Parrot
 
 on:
   push:
@@ -81,7 +81,7 @@ jobs:
         working-directory: src-tauri
         env:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
-        run: cargo tauri build --features gpu
+        run: cargo tauri build --features gpu --bundles nsis
 
       # Runs the real cleanup model on test sentences (CPU, no GPU on the build machine)
       # so we can see its output in the build log. Doesn't block the build.
@@ -116,9 +116,69 @@ jobs:
           path: C:\pt\release\bundle\nsis\*.exe
           if-no-files-found: error
 
-      # Tagged versions (e.g. v0.1.0) also get a public download page.
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+
+  mac:
+    runs-on: macos-latest   # Apple Silicon
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
         with:
-          files: C:/pt/release/bundle/nsis/*.exe
+          workspaces: src-tauri
+          cache-bin: true
+
+      - name: Install Tauri CLI
+        run: command -v cargo-tauri || cargo install tauri-cli --version "^2.13" --locked
+
+      # llama.cpp's server for Apple Silicon (runs the AI cleanup model on Metal).
+      - name: Fetch llama.cpp (macOS arm64)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url=$(gh api "repos/ggml-org/llama.cpp/releases?per_page=15" --jq '[.[].assets[] | select(.name | test("macos-arm64")) | select(.name | test("\\.(zip|tar\\.gz)$"))][0].browser_download_url')
+          echo "llama.cpp: $url"
+          test -n "$url"
+          mkdir llama && cd llama
+          curl -sSL "$url" -o pkg
+          (unzip -q pkg || tar xzf pkg)
+          cd ..
+          find llama -type f \( -name llama-server -o -name "*.dylib" \) -exec cp {} src-tauri/llm/ \;
+          ls -la src-tauri/llm
+          test -f src-tauri/llm/llama-server
+          chmod +x src-tauri/llm/llama-server
+          src-tauri/llm/llama-server --version || true
+
+      - name: Build Parrot (Metal)
+        working-directory: src-tauri
+        run: cargo tauri build --features metal --bundles app,dmg
+
+      - name: Upload Mac app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Parrot-Mac
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  # Tagged versions (e.g. v0.6.0) publish a release whose files always have the same
+  # names, so these links never change:
+  #   https://github.com/Dev-Singhal/Parrot/releases/latest/download/Parrot-Setup.exe
+  #   https://github.com/Dev-Singhal/Parrot/releases/latest/download/Parrot-Mac.dmg
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+      - name: Give the files fixed names
+        run: |
+          mkdir out
+          cp dl/Parrot-Windows-installer/*.exe out/Parrot-Setup.exe
+          cp dl/Parrot-Mac/*.dmg out/Parrot-Mac.dmg
+          ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          make_latest: true

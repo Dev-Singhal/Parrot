@@ -540,6 +540,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "settings" => settings::open_window(app),
             "log" => {
                 if let Some(p) = log::path() {
+                    #[cfg(target_os = "macos")]
+                    let _ = std::process::Command::new("open").arg("-t").arg(p).spawn();
+                    #[cfg(not(target_os = "macos"))]
                     let _ = std::process::Command::new("notepad").arg(p).spawn();
                 }
             }

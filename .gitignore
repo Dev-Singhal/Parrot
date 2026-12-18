@@ -4,3 +4,5 @@ src-tauri/gen/
 .DS_Store
 src-tauri/llm/*.exe
 src-tauri/llm/*.dll
+src-tauri/llm/llama-server
+src-tauri/llm/*.dylib

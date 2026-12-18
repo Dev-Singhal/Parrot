@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Parrot: free, private dictation for Windows and Mac</title>
+<meta name="description" content="Hold a key, talk, and Parrot types what you said into any app. Runs entirely on your computer. Speaks English and Hinglish. Free." />
+<meta property="og:title" content="Parrot: talk, and it types" />
+<meta property="og:description" content="Free dictation that runs on your own computer. English and Hinglish." />
+<meta property="og:image" content="/parrot-icon.png" />
+<link rel="icon" href="/favicon.png" />
+<style>
+  @font-face { font-family: "Darker Grotesque"; font-weight: 800; font-display: swap; src: url("/fonts/darker-grotesque-latin-800-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Darker Grotesque"; font-weight: 900; font-display: swap; src: url("/fonts/darker-grotesque-latin-900-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Schibsted Grotesk"; font-weight: 400; font-display: swap; src: url("/fonts/schibsted-grotesk-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Schibsted Grotesk"; font-weight: 500; font-display: swap; src: url("/fonts/schibsted-grotesk-latin-500-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Schibsted Grotesk"; font-weight: 600; font-display: swap; src: url("/fonts/schibsted-grotesk-latin-600-normal.woff2") format("woff2"); }
+  :root {
+    --paper: #e8eedf;
+    --paper-2: #dde6d1;
+    --ink: #122016;
+    --ink-2: #3d4d40;
+    --moss: #2f5b2a;
+    --leaf: #8be04e;
+    --teal: #36c39a;
+    --macaw: #d8432f;
+    --pill: rgba(14, 17, 15, 0.95);
+    --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --display: "Darker Grotesque", system-ui, sans-serif;
+    --body: "Schibsted Grotesk", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--paper); color: var(--ink); font: 400 17px/1.6 var(--body); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--macaw); outline-offset: 3px; border-radius: 6px; }
+  .wrap { width: min(1160px, 100% - 48px); margin: 0 auto; }
+
+  /* Nav */
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 900 30px/1 var(--display); letter-spacing: -0.01em; }
+  .brand img { width: 36px; height: 36px; border-radius: 9px; }
+  nav ul { display: flex; gap: 28px; list-style: none; font-size: 15px; font-weight: 500; }
+  nav ul a { text-decoration: none; color: var(--ink-2); }
+  nav ul a:hover { color: var(--ink); }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font: 600 16px/1 var(--body);
+    padding: 16px 22px; border-radius: 14px; transition: transform 160ms var(--ease), background 160ms; }
+  .btn:active { transform: scale(0.97); }
+  .btn svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+  .btn-main { background: var(--ink); color: var(--paper); }
+  .btn-main:hover { background: #1d3323; }
+  .btn-alt { color: var(--ink); box-shadow: inset 0 0 0 1.5px rgba(18,32,22,0.25); }
+  .btn-alt:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
+
+  /* Hero */
+  .hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 48px; align-items: center; padding: 48px 0 96px; }
+  h1 { font: 900 clamp(60px, 7.6vw, 108px)/0.84 var(--display); letter-spacing: -0.025em; }
+  h1 span { display: block; white-space: nowrap; }
+  .lede { margin-top: 36px; max-width: 30em; font-size: 19px; color: var(--ink-2); }
+  .ctas { margin-top: 34px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .fine { margin-top: 16px; font-size: 14px; color: var(--ink-2); }
+
+  /* The desk: a message window with the real pill on it */
+  .desk { position: relative; aspect-ratio: 1 / 0.86; border-radius: 26px; background:
+      radial-gradient(120% 90% at 80% 0%, #f4f8ee 0%, transparent 60%), var(--paper-2);
+    box-shadow: inset 0 0 0 1px rgba(18,32,22,0.08); overflow: hidden; }
+  .win { position: absolute; left: 7%; right: 7%; top: 8%; border-radius: 14px; background: #fbfcf9;
+    box-shadow: 0 1px 0 rgba(18,32,22,0.06), 0 18px 40px -18px rgba(18,32,22,0.35); overflow: hidden; }
+  .win-bar { display: flex; align-items: center; gap: 7px; padding: 12px 14px; border-bottom: 1px solid #edf0e8; }
+  .win-bar i { width: 10px; height: 10px; border-radius: 50%; background: #dfe4d9; }
+  .win-bar b { margin-left: 8px; font: 600 13px/1 var(--body); color: #75806f; }
+  .thread { padding: 18px 18px 6px; display: flex; flex-direction: column; gap: 10px; min-height: 150px; }
+  .msg { align-self: flex-start; max-width: 82%; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: #eef2e8; font-size: 15px; line-height: 1.45; }
+  .msg small { display: block; font-size: 12px; color: #7c8776; margin-bottom: 2px; }
+  .compose { margin: 8px 14px 14px; padding: 12px 14px; border-radius: 12px; border: 1.5px solid #dfe5d8; min-height: 74px; font-size: 15.5px; line-height: 1.5; }
+  .compose .caret { display: inline-block; width: 2px; height: 1.15em; vertical-align: -0.2em; background: var(--moss); margin-left: 1px; animation: blink 1s steps(1) infinite; }
+  .compose .ph { color: #a2ab9b; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .typed { color: var(--ink); }
+  .said { position: absolute; left: 50%; bottom: 23%; transform: translateX(-50%); width: 84%; text-align: center;
+    font: 500 14px/1.45 var(--body); color: var(--ink-2); font-style: italic; opacity: 0; transition: opacity 300ms var(--ease); }
+  .said.on { opacity: 1; }
+  .keys { position: absolute; left: 50%; bottom: 5.5%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--ink-2); }
+  .kbd { display: inline-grid; place-items: center; min-width: 28px; height: 26px; padding: 0 7px; border-radius: 7px; background: #fbfcf9;
+    font: 600 12.5px/1 var(--body); color: var(--ink); box-shadow: 0 2px 0 #c7d1bd, inset 0 0 0 1px #d5ddcc; transition: transform 120ms, box-shadow 120ms; }
+  .keys.down .kbd { transform: translateY(2px); box-shadow: 0 0 0 #c7d1bd, inset 0 0 0 1px #b9c5ad; background: #f1f5ec; }
+
+  /* Pill: same look as the app */
+  .pill { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%);
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    height: 7px; width: 38px; border-radius: 999px; background: var(--pill); color: #eef3ee;
+    border: 1px solid rgba(255,255,255,0.09); box-shadow: 0 8px 18px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.05);
+    opacity: 0.6; overflow: hidden; font: 500 13px/1 "Segoe UI", system-ui, sans-serif;
+    transition: width 520ms var(--spring), height 520ms var(--spring), opacity 300ms var(--ease); }
+  .pill.listening { width: 252px; height: 42px; opacity: 1; }
+  .pill.done { width: 150px; height: 42px; opacity: 1; }
+  .part { display: none; align-items: center; gap: 10px; white-space: nowrap; animation: rise 360ms var(--ease) both 90ms; }
+  .pill.listening .p-wave, .pill.done .p-done { display: flex; }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .parrot { width: 46px; height: 30px; margin-right: -4px; }
+  .pill canvas { width: 128px; height: 24px; display: block; }
+  .mode { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; padding: 3px 6px; border-radius: 6px;
+    color: rgba(238,243,238,0.75); background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); }
+  .mode.hi { color: #ffcf8a; background: rgba(255,170,60,0.10); border-color: rgba(255,170,60,0.35); }
+  .check { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, var(--leaf), var(--teal)); display: grid; place-items: center; }
+  .check svg { width: 11px; height: 11px; stroke: #0e110f; stroke-width: 3; fill: none; }
+  .muted { color: rgba(238,243,238,0.55); }
+
+  /* Sections */
+  section { padding: 110px 0; }
+  h2 { font: 900 clamp(48px, 6vw, 80px)/0.9 var(--display); letter-spacing: -0.02em; max-width: 12em; }
+  .sub { margin-top: 20px; max-width: 34em; font-size: 19px; color: var(--ink-2); }
+
+  /* Privacy: the one dark band */
+  .private { background: var(--ink); color: var(--paper); }
+  .private .sub { color: rgba(232,238,223,0.72); }
+  .facts { margin-top: 64px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; border-top: 1px solid rgba(232,238,223,0.16); padding-top: 32px; }
+  .facts h3 { font: 800 30px/1 var(--display); color: var(--leaf); margin-bottom: 10px; }
+  .facts p { color: rgba(232,238,223,0.75); font-size: 16px; }
+
+  /* Steps */
+  .steps { margin-top: 64px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; list-style: none; counter-reset: s; }
+  .steps li { counter-increment: s; padding: 28px; border-radius: 20px; background: #f3f6ee; }
+  .steps li::before { content: counter(s); display: block; font: 900 64px/0.8 var(--display); color: var(--macaw); margin-bottom: 22px; }
+  .steps h3 { font: 800 30px/1 var(--display); margin-bottom: 10px; }
+  .steps p { color: var(--ink-2); font-size: 16px; }
+  .steps .kbd { font-size: 13px; }
+
+  /* Hinglish and cleanup: said → written */
+  .pairs { margin-top: 56px; display: grid; gap: 0; border-top: 1.5px solid var(--ink); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; padding: 24px 0; border-bottom: 1px solid rgba(18,32,22,0.15); align-items: baseline; }
+  .pair .in { color: var(--ink-2); font-style: italic; }
+  .pair .out { font-weight: 500; font-size: 18px; }
+  .pair-head { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; padding: 14px 0; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 72px; }
+  .split + .split { margin-top: 0; }
+  .note { margin-top: 18px; font-size: 15px; color: var(--ink-2); }
+
+  /* Download */
+  .dl { background: var(--paper-2); }
+  .plats { margin-top: 56px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .plat { background: #f3f6ee; border-radius: 22px; padding: 34px; display: flex; flex-direction: column; gap: 18px; }
+  .plat h3 { font: 900 44px/0.9 var(--display); }
+  .plat .req { font-size: 15px; color: var(--ink-2); }
+  .plat ol { padding-left: 20px; font-size: 15.5px; color: var(--ink-2); display: grid; gap: 6px; }
+  .plat ol b { color: var(--ink); font-weight: 600; }
+  .beta { display: inline-block; vertical-align: 0.5em; margin-left: 6px; font: 600 13px/1 var(--body); color: var(--macaw); }
+
+  footer { padding: 44px 0 56px; font-size: 15px; color: var(--ink-2); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+
+  @media (max-width: 900px) {
+    .hero, .split { grid-template-columns: 1fr; gap: 40px; }
+    .facts, .steps, .plats { grid-template-columns: 1fr; }
+    nav ul { display: none; }
+    section { padding: 80px 0; }
+    .pair, .pair-head { grid-template-columns: 1fr; gap: 6px; }
+    .pair-head { display: none; }
+    .desk { aspect-ratio: 1 / 1.05; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#"><img src="/parrot-icon.png" alt="" />Parrot</a>
+    <ul>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="#hinglish">Hinglish</a></li>
+      <li><a href="#private">Privacy</a></li>
+      <li><a href="#download">Download</a></li>
+    </ul>
+  </nav>
+
+  <header class="hero">
+    <div>
+      <h1><span>Hold a key.</span><span>Talk.</span><span>Parrot types.</span></h1>
+      <p class="lede">Free dictation that works in any app on your computer. It understands English and Hinglish, tidies up your ums and second thoughts, and never sends your voice anywhere.</p>
+      <div class="ctas" id="ctas">
+        <a class="btn btn-main" data-os="win" href="https://github.com/Dev-Singhal/Parrot/releases/latest/download/Parrot-Setup.exe">
+          <svg viewBox="0 0 24 24"><path d="M3 5.5 10.5 4.5v7H3zM11.5 4.4 21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.4z"/></svg>Download for Windows</a>
+        <a class="btn btn-alt" data-os="mac" href="https://github.com/Dev-Singhal/Parrot/releases/latest/download/Parrot-Mac.dmg">
+          <svg viewBox="0 0 24 24"><path d="M16.4 12.6c0-2.4 2-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.8-3-.8c-1.6 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7 2-1.1 2.8-2.3c.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.5-.9-2.5-3.7zM14.1 5.6c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.2z"/></svg>Download for Mac</a>
+      </div>
+      <p class="fine">Free and open source. Windows 10 and 11, or a Mac with Apple Silicon.</p>
+    </div>
+
+    <div class="desk" aria-label="Demo: Parrot typing a message as someone speaks" role="img">
+      <div class="win">
+        <div class="win-bar"><i></i><i></i><i></i><b>Messages, Rahul</b></div>
+        <div class="thread">
+          <div class="msg"><small>Rahul</small>Are we still on for the client call tomorrow?</div>
+        </div>
+        <div class="compose"><span class="typed" id="typed"></span><span class="caret"></span><span class="ph" id="ph">Type a message</span></div>
+      </div>
+      <p class="said" id="said"></p>
+      <div class="pill" id="pill">
+        <div class="part p-wave"><div class="parrot" id="parrot"></div><canvas id="wave" width="256" height="48"></canvas><span class="mode" id="mode">EN</span></div>
+        <div class="part p-done"><span class="check"><svg viewBox="0 0 12 12"><path d="M2 6.5l2.6 2.5L10 3.5"/></svg></span><span>Pasted</span><span class="muted" id="took">0.8s</span></div>
+      </div>
+      <div class="keys" id="keys"><span class="kbd">Ctrl</span><span class="kbd">`</span><span id="keyhint">hold to talk</span></div>
+    </div>
+  </header>
+</div>
+
+<section class="private" id="private">
+  <div class="wrap">
+    <h2>Your voice stays on your computer.</h2>
+    <p class="sub">Most dictation apps record you and send the audio to a server. Parrot does all of the listening, writing and tidying on your own machine, using your graphics card when you have one.</p>
+    <div class="facts">
+      <div><h3>No account</h3><p>Install it and start talking. There's nothing to sign up for and nothing to pay.</p></div>
+      <div><h3>Works offline</h3><p>After a one-time download of its speech models, Parrot doesn't need the internet at all.</p></div>
+      <div><h3>Nothing leaves</h3><p>No audio, no transcripts, no analytics. What you say is turned into text and then forgotten.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <h2>Works wherever you can type.</h2>
+    <p class="sub">Email, Slack, WhatsApp Web, Google Docs, your code editor. If there's a text cursor, Parrot can write there.</p>
+    <ol class="steps">
+      <li><h3>Hold the key</h3><p>Click where you want the text, then hold <span class="kbd">Ctrl</span> <span class="kbd">`</span>. You can change the shortcut.</p></li>
+      <li><h3>Say it</h3><p>Talk the way you normally would. Change your mind halfway through if you like.</p></li>
+      <li><h3>Let go</h3><p>Your words appear in about a second, punctuated and cleaned up.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section id="hinglish" style="padding-top: 0">
+  <div class="wrap">
+    <div class="split">
+      <div>
+        <h2>Speaks Hinglish, too.</h2>
+        <p class="sub">Switch with <span class="kbd">Ctrl</span> <span class="kbd">Shift</span> <span class="kbd">`</span> and Parrot writes Hindi and English mixed together, in the Roman letters you'd actually text in.</p>
+      </div>
+      <div>
+        <div class="pair-head"><span>You say</span><span>Parrot writes</span></div>
+        <div class="pairs" style="margin-top:0">
+          <div class="pair"><span class="in">“kal meeting chaar baje rakhte hain, Rahul ko bhi bula lena”</span><span class="out">kal meeting 4 baje rakhte hain, Rahul ko bhi bula lena</span></div>
+          <div class="pair"><span class="in">“yaar presentation thoda aur clean kar do, client ko bhejna hai”</span><span class="out">yaar presentation thoda aur clean kar do, client ko bhejna hai</span></div>
+          <div class="pair"><span class="in">“main pahunch gaya, gate pe wait kar raha hoon”</span><span class="out">main pahunch gaya, gate pe wait kar raha hoon</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="split" style="margin-top: 120px">
+      <div>
+        <h2>Cleans up as you go.</h2>
+        <p class="sub">A small AI model, also running on your computer, removes filler words, applies your corrections and formats numbers and times.</p>
+        <p class="note">Add names and words it keeps getting wrong to your word list, and Parrot spells them your way.</p>
+      </div>
+      <div>
+        <div class="pair-head"><span>You say</span><span>Parrot writes</span></div>
+        <div class="pairs" style="margin-top:0">
+          <div class="pair"><span class="in">“Book me the next five hours for spa. Actually no, make it three hours.”</span><span class="out">Book me the next 3 hours for spa.</span></div>
+          <div class="pair"><span class="in">“um so I need two thousand five hundred dollars by uh Friday”</span><span class="out">I need $2,500 by Friday.</span></div>
+          <div class="pair"><span class="in">“let's meet at seven thirty pm with John, no wait, with Maria”</span><span class="out">Let's meet at 7:30 PM with Maria.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="dl" id="download">
+  <div class="wrap">
+    <h2>Get Parrot.</h2>
+    <p class="sub">The first time it opens, Parrot downloads its speech models (about 1.5 GB). After that it runs offline.</p>
+    <div class="plats">
+      <div class="plat">
+        <h3>Windows</h3>
+        <p class="req">Windows 10 or 11. Runs on any NVIDIA, AMD or Intel graphics card, and falls back to the processor if there isn't one.</p>
+        <a class="btn btn-main" href="https://github.com/Dev-Singhal/Parrot/releases/latest/download/Parrot-Setup.exe">Download Parrot-Setup.exe</a>
+        <ol>
+          <li>Open <b>Parrot-Setup.exe</b>.</li>
+          <li>Windows may say it “protected your PC” because Parrot is new and not yet signed. Click <b>More info</b>, then <b>Run anyway</b>.</li>
+          <li>Tick <b>Create desktop shortcut</b> at the end, and open Parrot from there.</li>
+        </ol>
+      </div>
+      <div class="plat">
+        <h3>Mac <span class="beta">Beta</span></h3>
+        <p class="req">macOS 11 or later on Apple Silicon (M1 and newer). Uses the Mac's built-in GPU.</p>
+        <a class="btn btn-main" href="https://github.com/Dev-Singhal/Parrot/releases/latest/download/Parrot-Mac.dmg">Download Parrot-Mac.dmg</a>
+        <ol>
+          <li>Open the file and drag <b>Parrot</b> into Applications.</li>
+          <li>The first time, <b>right-click</b> Parrot and choose <b>Open</b>, then <b>Open</b> again. If macOS still blocks it, go to System Settings, Privacy &amp; Security, and click <b>Open Anyway</b>.</li>
+          <li>Allow <b>Microphone</b> and <b>Accessibility</b> when asked, so Parrot can hear you and type for you.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="wrap">
+  <footer>
+    <span>Made by <a href="https://dev-singhal.github.io/Dev-Singhal-portfolio/">Dev Singhal</a>.</span>
+    <span><a href="https://github.com/Dev-Singhal/Parrot">Source code on GitHub</a></span>
+  </footer>
+</div>
+
+<script src="/lottie_light.min.js"></script>
+<script src="/parrot-anim.js"></script>
+<script>
+  // Put the visitor's own platform first.
+  (function () {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+    if (!mac) return;
+    const ctas = document.getElementById("ctas");
+    const m = ctas.querySelector('[data-os="mac"]'), w = ctas.querySelector('[data-os="win"]');
+    m.className = "btn btn-main"; w.className = "btn btn-alt";
+    ctas.prepend(m);
+    document.getElementById("keys").firstElementChild.textContent = "Ctrl";
+  })();
+
+  // Hero demo: the real pill design, typing three example messages in turn.
+  const scenes = [
+    { mode: "EN", said: "“Let's do the call at five. Actually no, make it six thirty.”", out: "Let's do the call at 6:30.", took: "0.8s" },
+    { mode: "HI", said: "“haan bilkul, main slides bhi bhej deta hoon aaj raat tak”", out: "haan bilkul, main slides bhi bhej deta hoon aaj raat tak", took: "1.1s" },
+    { mode: "EN", said: "“um and can you send me the uh the deck before we start”", out: "And can you send me the deck before we start?", took: "0.7s" },
+  ];
+  const $ = (id) => document.getElementById(id);
+  const pill = $("pill"), typed = $("typed"), ph = $("ph"), said = $("said"), keys = $("keys"), modeTag = $("mode");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let level = 0, listening = false;
+
+  const parrot = window.lottie && window.PARROT_ANIM ? lottie.loadAnimation({
+    container: $("parrot"), renderer: "svg", loop: true, autoplay: false, animationData: window.PARROT_ANIM,
+    rendererSettings: { viewBoxSize: "150 262 910 570", preserveAspectRatio: "xMidYMid meet" },
+  }) : null;
+
+  // Waveform bars, driven by a fake voice level.
+  const cv = $("wave"), ctx = cv.getContext("2d"), N = 22, bars = new Array(N).fill(0);
+  function draw(t) {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    if (listening) level = 0.35 + 0.65 * Math.abs(Math.sin(t / 180) * Math.sin(t / 470 + 1));
+    else level *= 0.9;
+    const g = ctx.createLinearGradient(0, 0, cv.width, 0);
+    g.addColorStop(0, "#8be04e"); g.addColorStop(1, "#36c39a");
+    ctx.fillStyle = g;
+    for (let i = 0; i < N; i++) {
+      const target = level * (0.35 + 0.65 * Math.abs(Math.sin(t / 140 + i * 0.9)));
+      bars[i] += (target - bars[i]) * 0.3;
+      const h = Math.max(4, bars[i] * cv.height * 0.9), x = i * (cv.width / N) + 2, w = cv.width / N - 5;
+      ctx.beginPath(); ctx.roundRect(x, (cv.height - h) / 2, w, h, 3); ctx.fill();
+    }
+    if (parrot) parrot.setSpeed(0.6 + level);
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function play(s) {
+    modeTag.textContent = s.mode; modeTag.classList.toggle("hi", s.mode === "HI");
+    keys.classList.add("down"); $("keyhint").textContent = "talking";
+    pill.className = "pill listening"; listening = true; parrot && parrot.play();
+    said.textContent = s.said; said.classList.add("on");
+    await wait(2800);
+    keys.classList.remove("down"); $("keyhint").textContent = "hold to talk";
+    listening = false; parrot && parrot.pause(); said.classList.remove("on");
+    $("took").textContent = s.took;
+    pill.className = "pill done";
+    ph.style.display = "none";
+    // Pasted text lands in one go, the way a paste does.
+    typed.textContent = s.out;
+    await wait(1900);
+    pill.className = "pill";
+    await wait(1400);
+    typed.textContent = ""; ph.style.display = "";
+    await wait(500);
+  }
+  (async function loop() {
+    if (reduce) { typed.textContent = scenes[0].out; ph.style.display = "none"; return; }
+    await wait(900);
+    for (let i = 0; ; i = (i + 1) % scenes.length) await play(scenes[i]);
+  })();
+</script>
+</body>
+</html>

@@ -261,17 +261,20 @@ fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage, beam: bo
     params.set_temperature_inc(0.2);
     params.set_entropy_thold(2.4);
     params.set_logprob_thold(-1.0);
-    // Both modes ask Whisper for Latin-script output. The example sentence ("prompt")
-    // nudges the style: proper English, or romanized Hinglish as spoken.
-    // This is an early approximation — the local LLM in v1 makes the toggle reliable.
-    params.set_language(Some("en"));
+    // English: recognise as English.
+    // Hinglish: recognise as Hindi (written in Devanagari, which Whisper is much better
+    // at), then translit.rs spells it in Roman Hinglish. The example sentence ("prompt")
+    // shows Whisper the style: punctuation, and English office words written as they
+    // sound, which translit.rs then maps back to English (मीटिंग → meeting).
     match lang {
-        OutputLanguage::English => params.set_initial_prompt(
-            "Hello, this is a clear and well-punctuated English dictation.",
-        ),
-        OutputLanguage::Hinglish => params.set_initial_prompt(
-            "Haan bhai, kal ki meeting ka summary bhej dena. Main abhi report likh raha hoon, theek hai?",
-        ),
+        OutputLanguage::English => {
+            params.set_language(Some("en"));
+            params.set_initial_prompt("Hello, this is a clear and well-punctuated English dictation.");
+        }
+        OutputLanguage::Hinglish => {
+            params.set_language(Some("hi"));
+            params.set_initial_prompt("हाँ, ठीक है। मैं कल ऑफिस जाऊँगा और मीटिंग के बाद रिपोर्ट भेज दूँगा।");
+        }
     }
 
     // Whisper needs at least ~1 s of audio; pad short clips with silence.

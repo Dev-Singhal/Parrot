@@ -8,6 +8,7 @@ mod log;
 mod model;
 mod paste;
 mod transcribe;
+mod translit;
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -222,6 +223,11 @@ fn on_release(app: &AppHandle) {
             }
             let settings = state.settings.lock().unwrap().clone();
             let mut text = text;
+            if lang == OutputLanguage::Hinglish {
+                let roman = translit::to_hinglish(&text);
+                plog!("Hindi: {text:?} → Hinglish: {roman:?}");
+                text = roman;
+            }
             if settings.cleanup && lang == OutputLanguage::English {
                 if let Some(c) = state.cleaner.lock().unwrap().as_ref() {
                     match c.clean(&text) {

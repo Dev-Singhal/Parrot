@@ -29,9 +29,9 @@ Tap <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>`</kbd> (or use the tray menu) to 
 | v0.2 | **AI cleanup** for English: removes "um"s, applies spoken corrections ("five hours, actually no, three" → "3 hours"), formats numbers and times |
 | v0.3 | **Dedicated Hinglish speech model** ([Oriserve Whisper-Hindi2Hinglish-Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex)) that writes Roman Hinglish directly |
 | v0.4 | Settings window: personal word library (with "often misheard as" fixes), custom hotkeys, pill position |
-| v0.5 (now) | **Parrot widget** opens from the Start menu / desktop shortcut, drag-and-drop pill placement, macaw app icon |
-| Next | **Prompt** mode (turns rambling into a clear AI prompt) |
-| Later | Custom hotkey, personal dictionary, motion polish, settings window |
+| v0.5 | **Parrot widget** opens from the Start menu / desktop shortcut, drag-and-drop pill placement, macaw app icon |
+| v0.6 | **Mac** (Apple Silicon, beta), fixed download links, website |
+| v0.7 (now) | **First-run walkthrough**, code-signing setup (SignPath), MIT License |
 
 ## Tech
 
@@ -40,3 +40,7 @@ Tauri 2 (Rust) · whisper.cpp via `whisper-rs` with Vulkan GPU acceleration · W
 Windows installers are built automatically by GitHub Actions on every push (see the **Actions** tab → latest run → *Parrot-Windows-installer*).
 
 Designed by [Dev Singhal](https://github.com/Dev-Singhal).
+
+## License
+
+MIT. See [LICENSE](LICENSE). Code signing policy: https://parrot-dictation.vercel.app/code-signing-policy

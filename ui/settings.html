@@ -135,6 +135,60 @@
   .empty { color: var(--muted); font-size: 12.5px; padding: 10px 0; }
 
   footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; }
+
+  /* ---------- First-run walkthrough ---------- */
+  .onboard { position: fixed; inset: 44px 0 0 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; padding: 6px 22px 18px; }
+  .onboard[hidden] { display: none; }
+  .dots { display: flex; gap: 6px; justify-content: center; padding: 4px 0 10px; }
+  .dots i { width: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.14); transition: width 320ms var(--spring), background 200ms var(--ease); }
+  .dots i.on { width: 20px; background: var(--green); }
+  .dots i.done { background: rgba(139,224,78,0.45); }
+  .steps { flex: 1; position: relative; min-height: 0; }
+  .step { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+    opacity: 0; transform: translateX(16px); pointer-events: none; transition: opacity 260ms var(--ease), transform 360ms var(--ease); }
+  .step.on { opacity: 1; transform: none; pointer-events: auto; }
+  .step.past { transform: translateX(-16px); }
+  .step h2 { font: 600 22px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -0.01em; }
+  .step p { color: var(--muted); font-size: 13.5px; }
+  .step p b { color: var(--text); font-weight: 600; }
+  .hero-bird { width: 190px; height: 128px; margin: 18px auto 4px; }
+  .center { text-align: center; align-items: center; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); padding: 6px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); }
+  .chip .led { background: var(--green); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .bar { height: 8px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin: 10px 0 8px; }
+  .bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--green), var(--teal)); transition: width 400ms var(--ease); }
+  .bar.busy span { width: 35% !important; animation: slide 1.3s var(--ease) infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+  .live { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+  .live .led.pulse { background: var(--green); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(139,224,78,0.12); } }
+  .live.good { color: var(--green); }
+  .live.bad { color: var(--red); }
+  .say { font-size: 15px; color: var(--text); padding: 12px 14px; border-left: 2px solid var(--green); background: var(--surface); border-radius: 0 10px 10px 0; }
+  .try { width: 100%; min-height: 92px; resize: none; font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; user-select: text; transition: border-color 200ms var(--ease); }
+  .try:focus { outline: none; border-color: rgba(139,224,78,0.6); }
+  .try.got { border-color: var(--teal); }
+  .inline-keys { display: inline-flex; gap: 3px; vertical-align: -1px; }
+  .inline-keys kbd { font-size: 11.5px; padding: 4px 6px 5px; min-width: 22px; }
+  .langs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .lang { text-align: left; cursor: pointer; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; color: var(--text); font: inherit;
+    transition: border-color 200ms var(--ease), background 200ms var(--ease); }
+  .lang:hover { background: var(--surface-2); }
+  .lang strong { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; }
+  .lang strong i { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.25); }
+  .lang span { display: block; margin-top: 6px; color: var(--muted); font-size: 12.5px; }
+  .lang[aria-pressed=true] { border-color: rgba(139,224,78,0.6); }
+  .lang[aria-pressed=true] strong i { border: 4px solid var(--green); }
+  .tips { list-style: none; display: grid; gap: 8px; }
+  .tips li { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--muted); }
+  .tips li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); margin-top: 6px; flex: none; }
+  .tips li b { color: var(--text); font-weight: 600; }
+  .ob-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; }
+  .ob-foot .solid { padding: 11px 18px; font-size: 13px; }
+  .ob-foot .solid:disabled { opacity: 0.4; cursor: default; }
 </style>
 </head>
 <body>
@@ -144,6 +198,60 @@
     <div class="spacer" data-tauri-drag-region></div>
     <button class="winbtn" id="minBtn" aria-label="Minimise"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></button>
     <button class="winbtn close" id="closeBtn" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8"/></svg></button>
+  </div>
+
+  <div class="onboard" id="onboard" hidden>
+    <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="steps">
+      <section class="step center" data-step="0" aria-label="Welcome">
+        <div class="hero-bird" id="heroBird"></div>
+        <h2>Talk, and Parrot types.</h2>
+        <p>Hold a shortcut, say what you want to write, and let go. Parrot types it into whatever app you're using.</p>
+        <div class="chips"><span class="chip"><span class="led"></span>Free</span><span class="chip"><span class="led"></span>Works offline</span><span class="chip"><span class="led"></span>Your voice never leaves this computer</span></div>
+      </section>
+
+      <section class="step" data-step="1" aria-label="Setup">
+        <h2>Getting Parrot ready</h2>
+        <p>Parrot is downloading its speech model. This happens once (about 1.5 GB). After that, Parrot works without the internet.</p>
+        <div class="card">
+          <div class="live" id="dlText"><span class="led pulse"></span><span>Starting…</span></div>
+          <div class="bar busy" id="dlBar"><span></span></div>
+          <p style="font-size:12px">You can keep using your computer while this runs.</p>
+        </div>
+      </section>
+
+      <section class="step" data-step="2" aria-label="Try it">
+        <h2>Try your first dictation</h2>
+        <p>Click in the box below. Then hold <span class="inline-keys" data-keys="talk"></span>, say this, and let go:</p>
+        <div class="say">“Hello Parrot, this is my first dictation.”</div>
+        <textarea class="try" id="tryBox" placeholder="Click here, then hold the shortcut and talk" aria-label="Practice box"></textarea>
+        <div class="live" id="tryLive" role="status"><span class="led"></span><span>Waiting for you…</span></div>
+      </section>
+
+      <section class="step" data-step="3" aria-label="Language">
+        <h2>Speak Hinglish too?</h2>
+        <p>Parrot writes in English or Hinglish. Pick one now, and switch any time with <span class="inline-keys" data-keys="switch"></span>.</p>
+        <div class="langs">
+          <button class="lang" data-ob-lang="english" aria-pressed="true"><strong>English <i></i></strong><span>“Let's meet at 6:30 PM.”</span></button>
+          <button class="lang" data-ob-lang="hinglish" aria-pressed="false"><strong>Hinglish <i></i></strong><span>“kal 6 baje milte hain”</span></button>
+        </div>
+        <p style="font-size:12px">Hinglish uses its own model. Parrot downloads it (about 870 MB) the first time you switch.</p>
+      </section>
+
+      <section class="step" data-step="4" aria-label="Done">
+        <h2>You're all set</h2>
+        <ul class="tips">
+          <li><span>Parrot keeps running in the background. The <b>pill</b> at the bottom of your screen shows when it's listening.</span></li>
+          <li><span>Open this window any time from the <b id="whereOpen">Parrot shortcut on your desktop</b> to change settings.</span></li>
+          <li><span>If Parrot keeps misspelling a name, add it under <b>Your words</b>.</span></li>
+          <li><span>Drag the pill somewhere else with <b>Move the pill</b>.</span></li>
+        </ul>
+      </section>
+    </div>
+    <div class="ob-foot">
+      <button class="link" id="obSkip">Skip setup</button>
+      <button class="solid" id="obNext">Get started</button>
+    </div>
   </div>
 
   <main>
@@ -353,6 +461,94 @@
     } catch (err) { $("wordErr").textContent = err; }
   });
 
+
+  // ---------- First-run walkthrough ----------
+  const OB = { step: 0, ready: false, tried: false, shown: false };
+  const NEXT_LABEL = ["Get started", "Continue", "Next", "Next", "Start using Parrot"];
+  const heroBird = window.lottie ? lottie.loadAnimation({
+    container: $("heroBird"), renderer: "svg", loop: true, autoplay: false, animationData: window.PARROT_ANIM,
+    rendererSettings: { viewBoxSize: "150 262 910 570", preserveAspectRatio: "xMidYMid meet" },
+  }) : null;
+  function obKeys(which, pretty) {
+    document.querySelectorAll(`[data-keys="${which}"]`).forEach(box => {
+      box.innerHTML = "";
+      pretty.split(" + ").forEach(k => { const el = document.createElement("kbd"); el.textContent = k; box.append(el); });
+    });
+  }
+  function obGo(n) {
+    OB.step = n;
+    document.querySelectorAll(".step").forEach(el => {
+      const i = +el.dataset.step;
+      el.classList.toggle("on", i === n); el.classList.toggle("past", i < n);
+    });
+    document.querySelectorAll("#dots i").forEach((d, i) => { d.classList.toggle("on", i === n); d.classList.toggle("done", i < n); });
+    $("obNext").textContent = NEXT_LABEL[n];
+    $("obSkip").style.visibility = n === 4 ? "hidden" : "visible";
+    if (heroBird) n === 0 ? heroBird.play() : heroBird.pause();
+    obButton();
+    if (n === 2) setTimeout(() => $("tryBox").focus(), 300);
+  }
+  function obButton() {
+    const b = $("obNext");
+    if (OB.step === 1 && !OB.ready) { b.disabled = true; b.textContent = "Waiting for download…"; }
+    else { b.disabled = false; b.textContent = NEXT_LABEL[OB.step]; }
+  }
+  function obDownload(p, label) {
+    const bar = $("dlBar");
+    bar.classList.remove("busy");
+    bar.firstElementChild.style.width = Math.round(p * 100) + "%";
+    $("dlText").lastElementChild.textContent = `${label}… ${Math.round(p * 100)}%`;
+  }
+  function obReady(text) {
+    OB.ready = true;
+    const bar = $("dlBar"); bar.classList.remove("busy"); bar.firstElementChild.style.width = "100%";
+    $("dlText").className = "live good";
+    $("dlText").innerHTML = '<span class="led on"></span><span></span>';
+    $("dlText").lastElementChild.textContent = text || "Ready";
+    obButton();
+  }
+  function obLive(kind, text) {
+    const el = $("tryLive");
+    el.className = "live" + (kind === "good" ? " good" : kind === "bad" ? " bad" : "");
+    el.firstElementChild.className = "led" + (kind === "on" ? " pulse" : kind === "good" ? " on" : "");
+    el.lastElementChild.textContent = text;
+  }
+  function obSuccess() {
+    if (OB.tried) return;
+    OB.tried = true;
+    $("tryBox").classList.add("got");
+    obLive("good", "That's it. It works the same way in any app.");
+  }
+  $("tryBox").addEventListener("input", () => { if ($("tryBox").value.trim()) obSuccess(); });
+  document.querySelectorAll("[data-ob-lang]").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-ob-lang]").forEach(x => x.setAttribute("aria-pressed", x === b));
+    call("set_language", { language: b.dataset.obLang });
+    setLanguage(b.dataset.obLang);
+  }));
+  async function obFinish() {
+    $("onboard").hidden = true;
+    if (heroBird) heroBird.pause();
+    await call("finish_onboarding");
+  }
+  $("obNext").addEventListener("click", () => {
+    if (OB.step === 4) return obFinish();
+    // Skip the download step if Parrot is already ready.
+    let n = OB.step + 1;
+    if (n === 1 && OB.ready) n = 2;
+    obGo(n);
+  });
+  $("obSkip").addEventListener("click", obFinish);
+  function obStart(s) {
+    OB.shown = true;
+    obKeys("talk", s.talk_pretty); obKeys("switch", s.switch_pretty);
+    if (/Mac/.test(navigator.platform)) $("whereOpen").textContent = "Parrot app in Applications";
+    document.querySelectorAll("[data-ob-lang]").forEach(x => x.setAttribute("aria-pressed", x.dataset.obLang === s.language));
+    if (s.ready) obReady(s.status.split(" — ")[0]);
+    else { const m = /(\d+)%/.exec(s.status || ""); if (m) obDownload(+m[1] / 100, s.status.replace(/… \d+%$/, "")); }
+    $("onboard").hidden = false;
+    obGo(0);
+  }
+
   // ---------- Load + live updates ----------
   async function load() {
     const s = await call("get_settings");
@@ -364,14 +560,28 @@
     renderKeys("talk", s.talk_pretty);
     renderKeys("switch", s.switch_pretty);
     renderPill(s.pill_moved);
+    if (!s.onboarded && !OB.shown) obStart(s);
   }
   if (T) {
     T.event.listen("settings-opened", () => { if (!capturing) load(); });
     T.event.listen("parrot-status", (e) => setStatus(e.payload));
     T.event.listen("parrot-language", (e) => setLanguage(e.payload));
     T.event.listen("parrot", (e) => {
-      if (!bird) return;
       const k = e.payload.kind;
+      if (OB.shown) {
+        if (k === "setup") obDownload(e.payload.progress, e.payload.label);
+        else if (k === "loading") { $("dlText").lastElementChild.textContent = "Loading the speech model…"; $("dlBar").firstElementChild.style.width = "100%"; }
+        else if (k === "ready") obReady("Ready on " + e.payload.device.split(" · ")[0]);
+        else if (k === "listening" && OB.step === 2) obLive("on", "Listening… let go when you're done");
+        else if (k === "thinking" && OB.step === 2) obLive("on", "Writing…");
+        else if (k === "done" && OB.step === 2) obSuccess();
+        else if (k === "nothing" && OB.step === 2) obLive("", "Didn't catch anything. Hold the keys a little longer and try again.");
+        else if (k === "error") {
+          if (OB.step === 2) obLive("bad", e.payload.message);
+          if (OB.step === 1 && !OB.ready) { $("dlText").className = "live bad"; $("dlText").lastElementChild.textContent = e.payload.message; }
+        }
+      }
+      if (!bird) return;
       if (k === "listening") bird.play();
       else if (k === "level") bird.setSpeed(0.5 + e.payload.value);
       else if (k !== "thinking") bird.goToAndStop(0, true);
@@ -383,7 +593,7 @@
   function demo(cmd, args) {
     window._s = window._s || { version: "0.5.0", status: "English · ready on RTX 3050 — hold Ctrl + `", language: "english", cleanup: true, pill_moved: false,
       words: [ { word: "Rive", heard_as: ["Rife", "Drive"] }, { word: "Tokenly", heard_as: ["token lee"] }, { word: "Singhal", heard_as: [] } ],
-      talk_pretty: "Ctrl + `", switch_pretty: "Ctrl + Shift + `" };
+      talk_pretty: "Ctrl + `", switch_pretty: "Ctrl + Shift + `", onboarded: !/onboard/.test(location.hash), ready: !/download/.test(location.hash) };
     const s = window._s;
     if (cmd === "get_settings") return Promise.resolve(s);
     if (cmd === "save_word") { s.words.unshift({ word: args.word, heard_as: args.heardAs }); return Promise.resolve(s.words); }

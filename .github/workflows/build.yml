@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   windows:
+    outputs:
+      installer-artifact-id: ${{ steps.upload-installer.outputs.artifact-id }}
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -112,6 +114,7 @@ jobs:
           Stop-Process $p
 
       - name: Upload installer
+        id: upload-installer
         uses: actions/upload-artifact@v4
         with:
           name: Parrot-Windows-installer
@@ -167,9 +170,43 @@ jobs:
   # names, so these links never change:
   #   https://github.com/Dev-Singhal/Parrot/releases/latest/download/Parrot-Setup.exe
   #   https://github.com/Dev-Singhal/Parrot/releases/latest/download/Parrot-Mac.dmg
+  # Signs the Windows installer through SignPath (free for open source), so Windows
+  # doesn't show "Windows protected your PC". Runs only for releases, and only once
+  # the SignPath secrets exist. Each request waits for Dev to approve it in SignPath.
+  sign:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+    steps:
+      - name: Check SignPath is set up
+        id: check
+        run: echo "enabled=${{ env.SIGNPATH_API_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+      - name: Sign the installer
+        if: steps.check.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'Parrot' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ needs.windows.outputs.installer-artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 6600
+          output-artifact-directory: signed
+      - name: Upload signed installer
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Parrot-Windows-installer-signed
+          path: signed/*.exe
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, mac]
+    needs: [windows, mac, sign]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -178,7 +215,12 @@ jobs:
       - name: Give the files fixed names
         run: |
           mkdir out
-          cp dl/Parrot-Windows-installer/*.exe out/Parrot-Setup.exe
+          # Use the signed installer when SignPath signed it.
+          if ls dl/Parrot-Windows-installer-signed/*.exe >/dev/null 2>&1; then
+            cp dl/Parrot-Windows-installer-signed/*.exe out/Parrot-Setup.exe; echo "Windows installer: signed"
+          else
+            cp dl/Parrot-Windows-installer/*.exe out/Parrot-Setup.exe; echo "Windows installer: not signed"
+          fi
           cp dl/Parrot-Mac/*.dmg out/Parrot-Mac.dmg
           ls -la out
       - uses: softprops/action-gh-release@v2

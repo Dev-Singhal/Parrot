@@ -157,6 +157,8 @@
   .plat { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
   .plat h3 { font: 600 26px/1 var(--display); letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
   .plat .req { font-size: 15px; color: var(--muted); }
+  .plat .req b { color: var(--text); font-weight: 600; word-break: break-all; }
+  .sub a { color: var(--text); text-underline-offset: 3px; }
   .plat ol { padding-left: 20px; font-size: 15px; color: var(--muted); display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 16px; align-self: stretch; }
   .plat ol b { color: var(--text); font-weight: 600; }
   .beta { font: 600 11px/1 var(--body); letter-spacing: 0.04em; padding: 4px 7px; border-radius: 6px; color: #ffcf8a; background: rgba(255,170,60,0.10); border: 1px solid rgba(255,170,60,0.35); }
@@ -295,7 +297,7 @@
 <section id="download">
   <div class="wrap">
     <h2>Get Parrot.</h2>
-    <p class="sub">The first time it opens, Parrot downloads its speech models (about 1.5 GB). After that it runs offline.</p>
+    <p class="sub">The first time it opens, Parrot downloads its speech models (about 1.5 GB). After that it runs offline. Read our <a href="/code-signing-policy">code signing policy</a>.</p>
     <div class="plats">
       <div class="plat">
         <h3>Windows</h3>
@@ -306,6 +308,7 @@
           <li>Windows may say it “protected your PC” because Parrot is new and not yet signed. Click <b>More info</b>, then <b>Run anyway</b>.</li>
           <li>Tick <b>Create desktop shortcut</b> at the end, and open Parrot from there.</li>
         </ol>
+        <p class="req">To uninstall, open Settings, Apps, Installed apps, find Parrot and choose Uninstall. Its models are in <b>%LOCALAPPDATA%\com.devsinghal.parrot</b>; delete that folder to free the space.</p>
       </div>
       <div class="plat">
         <h3>Mac <span class="beta">BETA</span></h3>
@@ -316,6 +319,7 @@
           <li>The first time, <b>right-click</b> Parrot and choose <b>Open</b>, then <b>Open</b> again. If macOS still blocks it, go to System Settings, Privacy &amp; Security, and click <b>Open Anyway</b>.</li>
           <li>Allow <b>Microphone</b> and <b>Accessibility</b> when asked, so Parrot can hear you and type for you.</li>
         </ol>
+        <p class="req">To uninstall, quit Parrot and drag it from Applications to the Trash. Its models are in <b>~/Library/Application Support/com.devsinghal.parrot</b>; delete that folder to free the space.</p>
       </div>
     </div>
   </div>
@@ -324,7 +328,7 @@
 <div class="wrap">
   <footer>
     <span>Made by <a href="https://dev-singhal.github.io/Dev-Singhal-portfolio/">Dev Singhal</a>.</span>
-    <span><a href="https://github.com/Dev-Singhal/Parrot">Source code on GitHub</a></span>
+    <span><a href="/code-signing-policy">Code signing policy</a> &nbsp; <a href="https://github.com/Dev-Singhal/Parrot">Source code on GitHub</a> &nbsp; MIT License</span>
   </footer>
 </div>
 

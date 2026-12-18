@@ -114,6 +114,9 @@ pub struct Settings {
     /// Where you dragged the pill (screen pixels); None = bottom centre.
     #[serde(default)]
     pub pill_xy: Option<(i32, i32)>,
+    /// Set once the first-run walkthrough is finished or skipped.
+    #[serde(default)]
+    pub onboarded: bool,
 }
 
 impl Default for Settings {
@@ -125,6 +128,7 @@ impl Default for Settings {
             switch_hotkey: default_switch(),
             words: Vec::new(),
             pill_xy: None,
+            onboarded: false,
         }
     }
 }
@@ -614,6 +618,7 @@ fn main() {
             settings::reset_pill,
             settings::set_language,
             settings::set_cleanup,
+            settings::finish_onboarding,
             settings::quit_parrot
         ])
         .setup(|app| {

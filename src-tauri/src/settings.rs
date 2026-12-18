@@ -167,6 +167,10 @@ pub struct SettingsView {
     cleanup: bool,
     pill_moved: bool,
     status: String,
+    /// False until the first-run walkthrough is done.
+    onboarded: bool,
+    /// The speech model is loaded and dictation works.
+    ready: bool,
 }
 
 #[tauri::command]
@@ -191,6 +195,8 @@ pub fn get_settings(state: State<'_, AppState>) -> SettingsView {
         cleanup: s.cleanup,
         pill_moved: s.pill_xy.is_some(),
         status,
+        onboarded: s.onboarded,
+        ready: *state.phase.lock().unwrap() == crate::Phase::Ready,
     }
 }
 
@@ -316,4 +322,12 @@ pub fn open_window(app: &AppHandle) {
         let _ = w.set_focus();
         let _ = w.emit("settings-opened", ());
     }
+}
+
+/// The first-run walkthrough was finished or skipped.
+#[tauri::command]
+pub fn finish_onboarding(app: AppHandle, state: State<'_, AppState>) {
+    let mut s = state.settings.lock().unwrap();
+    s.onboarded = true;
+    crate::save_settings(&app, &s);
 }

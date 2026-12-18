@@ -56,9 +56,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $rel = gh api repos/ggml-org/llama.cpp/releases/latest | ConvertFrom-Json
-          $asset = $rel.assets | Where-Object { $_.name -match 'bin-win-vulkan-x64\.zip$' } | Select-Object -First 1
-          if (-not $asset) { throw "No Windows Vulkan build in llama.cpp $($rel.tag_name)" }
+          # Newest release that ships a Windows x64 Vulkan build (asset names vary by release).
+          $rels = gh api "repos/ggml-org/llama.cpp/releases?per_page=15" | ConvertFrom-Json
+          $rel = $null; $asset = $null
+          foreach ($r in $rels) {
+            $a = $r.assets | Where-Object { $_.name -match '(?i)win' -and $_.name -match '(?i)vulkan' -and $_.name -match '(?i)x64' -and $_.name -match '\.zip$' } | Select-Object -First 1
+            if ($a) { $rel = $r; $asset = $a; break }
+          }
+          if (-not $asset) {
+            Write-Host "Assets in latest release $($rels[0].tag_name):"
+            $rels[0].assets | ForEach-Object { Write-Host "  $($_.name)" }
+            throw "No Windows Vulkan build found in the last 15 llama.cpp releases"
+          }
           Write-Host "llama.cpp $($rel.tag_name): $($asset.name)"
           Invoke-WebRequest $asset.browser_download_url -OutFile llama.zip
           Expand-Archive llama.zip -DestinationPath llama -Force

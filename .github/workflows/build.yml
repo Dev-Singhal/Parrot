@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # Website edits don't need a new app build.
+    paths-ignore: ["website/**"]
   workflow_dispatch:
 
 permissions:

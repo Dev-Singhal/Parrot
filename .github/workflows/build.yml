@@ -145,11 +145,12 @@ jobs:
           curl -sSL "$url" -o pkg
           (unzip -q pkg || tar xzf pkg)
           cd ..
-          find llama -type f \( -name llama-server -o -name "*.dylib" \) -exec cp {} src-tauri/llm/ \;
+          # -L copies symlinked libraries (libggml.dylib -> libggml.0.x.dylib) as real files.
+          find llama \( -type f -o -type l \) \( -name llama-server -o -name "*.dylib" \) -exec cp -L {} src-tauri/llm/ \;
           ls -la src-tauri/llm
           test -f src-tauri/llm/llama-server
           chmod +x src-tauri/llm/llama-server
-          src-tauri/llm/llama-server --version || true
+          src-tauri/llm/llama-server --version
 
       - name: Build Parrot (Metal)
         working-directory: src-tauri

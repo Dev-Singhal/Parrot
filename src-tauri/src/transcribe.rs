@@ -119,7 +119,7 @@ impl Engine {
             (None, Some(c)) => &mut c.state,
             _ => return,
         };
-        let _ = run(target, &silence, OutputLanguage::English, beam);
+        let _ = run(target, &silence, OutputLanguage::English, beam, "");
         plog!("Warm-up done in {} ms", t0.elapsed().as_millis());
     }
 
@@ -142,14 +142,14 @@ impl Engine {
         }
     }
 
-    pub fn transcribe(&mut self, samples: &[f32], lang: OutputLanguage) -> Result<(String, Device), String> {
+    pub fn transcribe(&mut self, samples: &[f32], lang: OutputLanguage, hint: &str) -> Result<(String, Device), String> {
         let device = self.pick_device();
         let t0 = Instant::now();
         let first = match device {
-            Device::Gpu => run(&mut self.gpu.as_mut().unwrap().loaded.state, samples, lang, true),
+            Device::Gpu => run(&mut self.gpu.as_mut().unwrap().loaded.state, samples, lang, true, hint),
             Device::Cpu => {
                 self.ensure_cpu()?;
-                run(&mut self.cpu.as_mut().unwrap().state, samples, lang, false)
+                run(&mut self.cpu.as_mut().unwrap().state, samples, lang, false, hint)
             }
         };
         let result = match (first, device) {
@@ -158,7 +158,7 @@ impl Engine {
             (Err(e), Device::Gpu) => {
                 plog!("GPU transcription failed: {e} → retrying on CPU");
                 self.ensure_cpu()?;
-                run(&mut self.cpu.as_mut().unwrap().state, samples, lang, false).map(|t| (t, Device::Cpu))
+                run(&mut self.cpu.as_mut().unwrap().state, samples, lang, false, hint).map(|t| (t, Device::Cpu))
             }
             (Err(e), Device::Cpu) => Err(e),
         };
@@ -240,7 +240,7 @@ fn free_vram(device_id: i32) -> Option<usize> {
         .filter(|f| *f > 0)
 }
 
-fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage, beam: bool) -> Result<String, String> {
+fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage, beam: bool, hint: &str) -> Result<String, String> {
     let strategy = if beam {
         SamplingStrategy::BeamSearch { beam_size: 5, patience: -1.0 }
     } else {
@@ -267,13 +267,24 @@ fn run(state: &mut WhisperState, samples: &[f32], lang: OutputLanguage, beam: bo
     match lang {
         OutputLanguage::English => {
             params.set_language(Some("en"));
-            params.set_initial_prompt("Hello, this is a clear and well-punctuated English dictation.");
         }
         OutputLanguage::Hinglish => {
             // The Hinglish model (Oriserve Apex) was trained to write romanized Hinglish
-            // under the English language tag. No example sentence: it already knows the style.
+            // under the English language tag.
             params.set_language(Some("en"));
         }
+    }
+    // Example sentence + your word library as hints.
+    let prompt = match lang {
+        OutputLanguage::English => {
+            format!("Hello, this is a clear and well-punctuated English dictation. {hint}")
+        }
+        // No style example for Hinglish (it already knows the style); just your words.
+        OutputLanguage::Hinglish => hint.to_string(),
+    };
+    let prompt = prompt.trim().to_string();
+    if !prompt.is_empty() {
+        params.set_initial_prompt(&prompt);
     }
 
     // Whisper needs at least ~1 s of audio; pad short clips with silence.

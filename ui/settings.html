@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Parrot settings</title>
+<style>
+  :root {
+    --paper: #f2f4f8;      /* feather white */
+    --ink: #14213f;        /* throat blue, almost black */
+    --ink-2: #4a5670;
+    --ink-3: #8790a3;
+    --line: #dde2ec;
+    --crest: #e2452f;      /* macaw red: primary actions */
+    --crest-dark: #c23621;
+    --beak: #ffc414;       /* macaw yellow: keys */
+    --wing: #1e4fa8;       /* macaw blue: focus, links */
+    --field: #ffffff;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--paper); }
+  body {
+    font: 400 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    max-width: 640px; margin: 0 auto; padding: 28px 32px 48px;
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
+  header img { width: 36px; height: 36px; }
+  h1 { font: 600 22px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -0.01em; }
+  header .ver { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+
+  section { padding: 24px 0 28px; border-top: 1px solid var(--line); }
+  h2 { font: 600 16px/1.3 "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+  .lede { color: var(--ink-2); margin: 4px 0 16px; max-width: 52ch; }
+
+  /* ---------- Inputs & buttons ---------- */
+  input[type=text] {
+    font: inherit; color: var(--ink); background: var(--field);
+    border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; width: 100%;
+    transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+  }
+  input[type=text]::placeholder { color: var(--ink-3); }
+  input[type=text]:focus { outline: none; border-color: var(--wing); box-shadow: 0 0 0 3px rgba(30,79,168,0.15); }
+  button {
+    font: 600 13px/1 inherit; font-family: inherit; cursor: pointer;
+    border-radius: 8px; padding: 10px 14px; border: 1px solid transparent;
+    transition: background 150ms var(--ease), transform 120ms var(--ease);
+  }
+  button:active { transform: translateY(1px); }
+  button:focus-visible { outline: 2px solid var(--wing); outline-offset: 2px; }
+  .primary { background: var(--crest); color: #fff; }
+  .primary:hover { background: var(--crest-dark); }
+  .quiet { background: transparent; color: var(--ink-2); border-color: var(--line); }
+  .quiet:hover { background: #e8ecf3; color: var(--ink); }
+  .error { color: var(--crest-dark); font-size: 13px; min-height: 20px; margin-top: 6px; }
+
+  /* ---------- Word library ---------- */
+  .add { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; align-items: end; }
+  .add label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+  .words { list-style: none; margin-top: 12px; }
+  .words li {
+    display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px;
+    padding: 10px 2px; border-bottom: 1px solid var(--line);
+    animation: arrive 360ms var(--ease);
+  }
+  @keyframes arrive { from { background: rgba(255,196,20,0.28); } to { background: transparent; } }
+  .words .w { font-weight: 600; }
+  .words .heard { color: var(--ink-3); font-size: 13px; margin-left: 8px; }
+  .words .heard s { text-decoration-color: rgba(226,69,47,0.55); }
+  .words .row-actions { display: flex; gap: 4px; }
+  .words .row-actions button { padding: 6px 10px; font-weight: 500; }
+  .empty { color: var(--ink-2); padding: 14px 0 2px; max-width: 52ch; }
+
+  /* ---------- Shortcuts ---------- */
+  .keyrow { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 16px; padding: 12px 0; }
+  .keyrow + .keyrow { border-top: 1px dashed var(--line); }
+  .keyrow .what strong { display: block; font-weight: 600; }
+  .keyrow .what span { color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+  .keys { display: flex; gap: 5px; min-width: 160px; justify-content: flex-end; }
+  kbd {
+    font: 600 13px/1 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+    min-width: 32px; padding: 8px 9px 9px; text-align: center; border-radius: 7px;
+    background: #fff; color: var(--ink);
+    border: 1px solid #e3c25a; box-shadow: 0 2px 0 var(--beak);
+  }
+  .keys.listening kbd { border-color: var(--wing); box-shadow: 0 2px 0 var(--wing); }
+  .keys .prompt { color: var(--wing); font-weight: 500; font-size: 13px; white-space: nowrap; }
+
+  /* ---------- Pill position: a tiny desktop ---------- */
+  .desk {
+    position: relative; width: 100%; aspect-ratio: 16 / 9;
+    border-radius: 12px; overflow: hidden;
+    background: linear-gradient(160deg, #1e4fa8 0%, #14213f 70%);
+    border: 1px solid #0f1a33;
+  }
+  .desk .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 10%; background: rgba(10,16,32,0.75); }
+  .spot {
+    position: absolute; width: 26%; height: 17%; display: grid; place-items: center;
+    background: transparent; border: 1px dashed rgba(255,255,255,0.22); border-radius: 10px; padding: 0;
+    transition: border-color 150ms var(--ease), background 150ms var(--ease);
+  }
+  .spot:hover { border-color: rgba(255,255,255,0.6); background: rgba(255,255,255,0.06); }
+  .spot[aria-pressed=true] { border-color: transparent; }
+  .spot[data-v=top] { top: 5%; } .spot[data-v=bottom] { bottom: 14%; }
+  .spot[data-h=left] { left: 4%; } .spot[data-h=center] { left: 37%; } .spot[data-h=right] { right: 4%; }
+  .mini {
+    position: absolute; width: 18%; height: 7%; border-radius: 999px; pointer-events: none;
+    background: #0e110f; border: 1px solid rgba(255,255,255,0.18);
+    display: flex; align-items: center; gap: 5%; padding: 0 2.5%;
+    transition: left 520ms var(--spring), top 520ms var(--spring);
+    box-shadow: 0 4px 10px rgba(0,0,0,0.35);
+  }
+  .mini i { display: block; width: 7%; border-radius: 2px; background: #8be04e; }
+  .mini b { display: block; width: 14%; height: 70%; border-radius: 50%; background: radial-gradient(circle at 40% 40%, #ffc414 0 35%, #e2452f 36%); }
+  .where { margin-top: 10px; color: var(--ink-2); font-size: 13px; }
+</style>
+</head>
+<body>
+  <header>
+    <img src="parrot-icon.png" alt="" />
+    <h1>Parrot settings</h1>
+    <span class="ver" id="ver"></span>
+  </header>
+
+  <section aria-labelledby="h-words">
+    <h2 id="h-words">Your words</h2>
+    <p class="lede">Names, brands and jargon you say often. Parrot listens for them and always spells them your way.</p>
+    <form class="add" id="addForm" autocomplete="off">
+      <label>Word
+        <input type="text" id="word" placeholder="Tokenly" />
+      </label>
+      <label>Often misheard as
+        <input type="text" id="heard" placeholder="token lee, tokenli (optional)" />
+      </label>
+      <button class="primary" type="submit" id="addBtn">Add word</button>
+    </form>
+    <p class="error" id="wordErr" role="alert"></p>
+    <ul class="words" id="words"></ul>
+  </section>
+
+  <section aria-labelledby="h-keys">
+    <h2 id="h-keys">Shortcuts</h2>
+    <p class="lede">Pick keys you don't use elsewhere. Click Change, then press the new combination.</p>
+    <div class="keyrow">
+      <div class="what"><strong>Dictate</strong><span>Hold, speak, release to paste</span></div>
+      <div class="keys" id="keys-talk"></div>
+      <button class="quiet" data-change="talk">Change</button>
+    </div>
+    <div class="keyrow">
+      <div class="what"><strong>Switch language</strong><span>Tap to swap English and Hinglish</span></div>
+      <div class="keys" id="keys-switch"></div>
+      <button class="quiet" data-change="switch">Change</button>
+    </div>
+    <p class="error" id="keyErr" role="alert"></p>
+  </section>
+
+  <section aria-labelledby="h-pos">
+    <h2 id="h-pos">Pill position</h2>
+    <p class="lede">Where Parrot shows up while you talk.</p>
+    <div class="desk" id="desk" role="group" aria-label="Pill position">
+      <div class="taskbar"></div>
+      <div class="mini" id="mini" aria-hidden="true"><b></b><i style="height:30%"></i><i style="height:60%"></i><i style="height:40%"></i><i style="height:70%"></i><i style="height:35%"></i></div>
+    </div>
+    <p class="where" id="where"></p>
+  </section>
+
+<script>
+  const T = window.__TAURI__;
+  const call = (cmd, args) => T ? T.core.invoke(cmd, args) : demo(cmd, args);
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Words ----------
+  function renderWords(list) {
+    const ul = $("words");
+    ul.innerHTML = "";
+    if (!list.length) {
+      ul.innerHTML = '<li class="empty" style="display:block;border:0;animation:none">No words yet. Add a name or term you say often, like a product, a person or a tool.</li>';
+      return;
+    }
+    for (const w of list) {
+      const li = document.createElement("li");
+      const left = document.createElement("div");
+      const name = document.createElement("span");
+      name.className = "w"; name.textContent = w.word;
+      left.append(name);
+      if (w.heard_as && w.heard_as.length) {
+        const h = document.createElement("span");
+        h.className = "heard";
+        h.append("fixes ");
+        w.heard_as.forEach((x, i) => {
+          const s = document.createElement("s"); s.textContent = x; h.append(s);
+          if (i < w.heard_as.length - 1) h.append(", ");
+        });
+        left.append(h);
+      }
+      const actions = document.createElement("div");
+      actions.className = "row-actions";
+      const edit = document.createElement("button");
+      edit.className = "quiet"; edit.textContent = "Edit";
+      edit.onclick = () => {
+        $("word").value = w.word; $("heard").value = (w.heard_as || []).join(", ");
+        $("addForm").dataset.replace = w.word; $("addBtn").textContent = "Save word"; $("word").focus();
+      };
+      const del = document.createElement("button");
+      del.className = "quiet"; del.textContent = "Remove";
+      del.setAttribute("aria-label", "Remove " + w.word);
+      del.onclick = async () => renderWords(await call("remove_word", { word: w.word }));
+      actions.append(edit, del);
+      li.append(left, actions);
+      ul.append(li);
+    }
+  }
+
+  $("addForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("wordErr").textContent = "";
+    const word = $("word").value;
+    const heard_as = $("heard").value.split(",").map(s => s.trim()).filter(Boolean);
+    try {
+      const list = await call("save_word", { word, heardAs: heard_as, replace: $("addForm").dataset.replace || null });
+      renderWords(list);
+      $("word").value = ""; $("heard").value = "";
+      delete $("addForm").dataset.replace; $("addBtn").textContent = "Add word";
+      $("word").focus();
+    } catch (err) { $("wordErr").textContent = err; }
+  });
+
+  // ---------- Shortcuts ----------
+  function renderKeys(which, pretty) {
+    const box = $("keys-" + which);
+    box.classList.remove("listening");
+    box.innerHTML = "";
+    pretty.split(" + ").forEach(k => { const el = document.createElement("kbd"); el.textContent = k; box.append(el); });
+  }
+
+  let capturing = null;
+  const MODS = { Control: "Ctrl", Alt: "Alt", Shift: "Shift", Meta: "Super" };
+  const PRETTY = { Backquote: "`", Super: "Win", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]" };
+  const prettyKey = (k) => PRETTY[k] || (k.startsWith("Key") && k.length === 4 ? k.slice(3) : k.startsWith("Digit") ? k.slice(5) : k);
+
+  async function startCapture(which) {
+    if (capturing) return;
+    capturing = which;
+    $("keyErr").textContent = "";
+    await call("pause_hotkeys", { paused: true });
+    const box = $("keys-" + which);
+    box.classList.add("listening");
+    box.innerHTML = '<span class="prompt">Press keys · Esc cancels</span>';
+  }
+
+  async function endCapture() {
+    capturing = null;
+    await call("pause_hotkeys", { paused: false });
+    await load();
+  }
+
+  window.addEventListener("keydown", async (e) => {
+    if (!capturing) return;
+    e.preventDefault();
+    if (e.code === "Escape") return endCapture();
+    const mods = [];
+    if (e.ctrlKey) mods.push("Ctrl");
+    if (e.altKey) mods.push("Alt");
+    if (e.shiftKey) mods.push("Shift");
+    if (e.metaKey) mods.push("Super");
+    const box = $("keys-" + capturing);
+    if (MODS[e.key]) {            // only modifiers so far: show them live
+      box.innerHTML = "";
+      mods.forEach(m => { const k = document.createElement("kbd"); k.textContent = prettyKey(m); box.append(k); });
+      return;
+    }
+    const accel = [...mods, e.code].join("+");
+    const which = capturing;
+    try {
+      const pretty = await call("set_hotkey", { which, accel });
+      capturing = null;
+      renderKeys(which, pretty);
+    } catch (err) {
+      $("keyErr").textContent = err;
+      capturing = null;
+      await call("pause_hotkeys", { paused: false });
+      await load();
+      return;
+    }
+    await call("pause_hotkeys", { paused: false });
+  });
+  document.querySelectorAll("[data-change]").forEach(b => b.addEventListener("click", () => startCapture(b.dataset.change)));
+
+  // ---------- Pill position ----------
+  const SPOTS = ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
+  const NAMES = { "top-left": "Top left", "top-center": "Top centre", "top-right": "Top right", "bottom-left": "Bottom left", "bottom-center": "Bottom centre", "bottom-right": "Bottom right" };
+  const desk = $("desk");
+  for (const id of SPOTS) {
+    const [v, h] = id.split("-");
+    const b = document.createElement("button");
+    b.className = "spot"; b.dataset.v = v; b.dataset.h = h; b.dataset.id = id;
+    b.setAttribute("aria-label", NAMES[id]);
+    b.onclick = async () => { showPosition(id); await call("set_pill_position", { position: id }); };
+    desk.append(b);
+  }
+  function showPosition(id) {
+    const [v, h] = id.split("-");
+    const mini = $("mini");
+    mini.style.left = h === "left" ? "8%" : h === "right" ? "74%" : "41%";
+    mini.style.top = v === "top" ? "10%" : "73%";
+    desk.querySelectorAll(".spot").forEach(s => s.setAttribute("aria-pressed", s.dataset.id === id));
+    $("where").textContent = NAMES[id] + " of your main screen.";
+  }
+
+  // ---------- Load ----------
+  async function load() {
+    const s = await call("get_settings");
+    $("ver").textContent = "Version " + s.version;
+    renderWords(s.words);
+    renderKeys("talk", s.talk_pretty);
+    renderKeys("switch", s.switch_pretty);
+    showPosition(s.pill_position);
+  }
+  if (T) T.event.listen("settings-opened", () => { if (!capturing) load(); });
+  load();
+
+  // ---------- Browser preview (no app) ----------
+  function demo(cmd, args) {
+    window._s = window._s || { version: "0.4.0", words: [
+      { word: "Rive", heard_as: ["Rife", "Drive"] }, { word: "Tokenly", heard_as: ["token lee"] }, { word: "Singhal", heard_as: [] } ],
+      talk_pretty: "Ctrl + `", switch_pretty: "Ctrl + Shift + `", pill_position: "bottom-center" };
+    const s = window._s;
+    if (cmd === "get_settings") return Promise.resolve(s);
+    if (cmd === "save_word") { s.words.unshift({ word: args.word, heard_as: args.heardAs }); return Promise.resolve(s.words); }
+    if (cmd === "remove_word") { s.words = s.words.filter(w => w.word !== args.word); return Promise.resolve(s.words); }
+    if (cmd === "set_pill_position") { s.pill_position = args.position; }
+    return Promise.resolve(null);
+  }
+</script>
+</body>
+</html>

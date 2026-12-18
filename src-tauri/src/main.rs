@@ -7,9 +7,11 @@ mod format;
 mod log;
 mod model;
 mod paste;
+mod settings;
 mod spell;
 mod transcribe;
 mod translit;
+mod words;
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -19,14 +21,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, RunEvent};
-use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
 use transcribe::{Device, Engine, OutputLanguage};
 
-/// Hold to talk, release to paste.
-const HOTKEY_LABEL: &str = "Ctrl + `";
-/// Tap to switch between English and Hinglish.
-const SWITCH_LABEL: &str = "Ctrl + Shift + `";
+/// The current hold-to-talk hotkey, for messages ("Ctrl + `").
+fn talk_label(app: &AppHandle) -> String {
+    settings::pretty(&app.state::<AppState>().settings.lock().unwrap().talk_hotkey)
+}
 
 // Ask laptop graphics drivers to run Parrot on the dedicated GPU (NVIDIA / AMD)
 // instead of the power-saving integrated one. build.rs exports these symbols.
@@ -45,7 +47,7 @@ const MIN_RECORDING: Duration = Duration::from_millis(350);
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-enum UiEvent {
+pub enum UiEvent {
     /// First-run model download.
     Setup { progress: f32, label: String },
     /// A short message in the pill.
@@ -62,7 +64,7 @@ enum UiEvent {
     Error { message: String },
 }
 
-fn emit(app: &AppHandle, ev: UiEvent) {
+pub fn emit(app: &AppHandle, ev: UiEvent) {
     if let UiEvent::Error { message } = &ev {
         plog!("Error shown: {message}");
     }
@@ -87,17 +89,42 @@ fn yes() -> bool {
     true
 }
 
+fn default_talk() -> String {
+    settings::DEFAULT_TALK.into()
+}
+fn default_switch() -> String {
+    settings::DEFAULT_SWITCH.into()
+}
+
 #[derive(Clone, Serialize, Deserialize)]
-struct Settings {
+pub struct Settings {
     output: OutputLanguage,
     /// AI cleanup of English dictations (fillers, corrections, numbers).
     #[serde(default = "yes")]
     cleanup: bool,
+    /// Hold-to-talk hotkey, e.g. "Ctrl+Backquote".
+    #[serde(default = "default_talk")]
+    pub talk_hotkey: String,
+    /// Switch English/Hinglish, e.g. "Ctrl+Shift+Backquote".
+    #[serde(default = "default_switch")]
+    pub switch_hotkey: String,
+    /// Personal word library.
+    #[serde(default)]
+    pub words: Vec<words::WordEntry>,
+    #[serde(default)]
+    pub pill_position: settings::PillPosition,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { output: OutputLanguage::English, cleanup: true }
+        Self {
+            output: OutputLanguage::English,
+            cleanup: true,
+            talk_hotkey: default_talk(),
+            switch_hotkey: default_switch(),
+            words: Vec::new(),
+            pill_position: settings::PillPosition::default(),
+        }
     }
 }
 
@@ -112,7 +139,7 @@ fn load_settings(app: &AppHandle) -> Settings {
         .unwrap_or_default()
 }
 
-fn save_settings(app: &AppHandle, s: &Settings) {
+pub fn save_settings(app: &AppHandle, s: &Settings) {
     if let Some(p) = settings_path(app) {
         if let Some(dir) = p.parent() {
             let _ = fs::create_dir_all(dir);
@@ -131,12 +158,15 @@ enum Phase {
     Processing,
 }
 
-struct AppState {
+pub struct AppState {
     phase: Mutex<Phase>,
+    /// (hold-to-talk, switch-language) as currently registered.
+    hotkeys: Mutex<(Shortcut, Shortcut)>,
+    hint_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     started_at: Mutex<Option<Instant>>,
     recorder: audio::Recorder,
     engine: Arc<Mutex<Option<Engine>>>,
-    settings: Mutex<Settings>,
+    pub settings: Mutex<Settings>,
     status_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     english_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     hinglish_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
@@ -216,12 +246,16 @@ fn on_release(app: &AppHandle) {
             return finish(&app);
         }
         emit(&app, UiEvent::Thinking);
-        let lang = state.settings.lock().unwrap().output;
+        let (lang, library) = {
+            let s = state.settings.lock().unwrap();
+            (s.output, s.words.clone())
+        };
+        let hint = words::prompt_hint(&library);
         let t0 = Instant::now();
         let result = {
             let mut guard = state.engine.lock().unwrap();
             match guard.as_mut() {
-                Some(engine) => engine.transcribe(&samples, lang),
+                Some(engine) => engine.transcribe(&samples, lang, &hint),
                 None => Err("Speech model isn't loaded yet".into()),
             }
         };
@@ -249,7 +283,7 @@ fn on_release(app: &AppHandle) {
                     }
                 }
             }
-            (format::apply(&text), device)
+            (format::apply(&words::apply(&text, &library)), device)
         });
         let ms = t0.elapsed().as_millis();
 
@@ -355,7 +389,7 @@ fn load_speech(app: &AppHandle, lang: OutputLanguage) -> Result<Option<String>, 
                 OutputLanguage::Hinglish => "Hinglish",
             };
             plog!("{which} speech model ready ({})", spec.file);
-            set_status(app, &format!("{which} · ready on {device} — hold {HOTKEY_LABEL}"));
+            set_status(app, &format!("{which} · ready on {device} — hold {}", talk_label(app)));
             emit(app, UiEvent::Ready { device: format!("{device} · {which}") });
             Ok(full)
         }
@@ -444,7 +478,12 @@ fn set_output(app: &AppHandle, lang: OutputLanguage) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let output = app.state::<AppState>().settings.lock().unwrap().output;
     let status = MenuItem::with_id(app, "status", "Starting…", false, None::<&str>)?;
-    let hint = MenuItem::with_id(app, "hint", format!("Hold {HOTKEY_LABEL} to dictate · {SWITCH_LABEL} to switch language"), false, None::<&str>)?;
+    let (talk, switch) = {
+        let s = app.state::<AppState>().settings.lock().unwrap().clone();
+        (settings::pretty(&s.talk_hotkey), settings::pretty(&s.switch_hotkey))
+    };
+    let hint = MenuItem::with_id(app, "hint", format!("Hold {talk} to dictate · {switch} to switch language"), false, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let english = CheckMenuItem::with_id(app, "out_en", "Type in English", true, output == OutputLanguage::English, None::<&str>)?;
     let hinglish = CheckMenuItem::with_id(app, "out_hi", "Type in Hinglish (beta)", true, output == OutputLanguage::Hinglish, None::<&str>)?;
     let cleanup_on = app.state::<AppState>().settings.lock().unwrap().cleanup;
@@ -461,6 +500,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &hinglish,
             &cleanup_item,
             &PredefinedMenuItem::separator(app)?,
+            &settings_item,
             &open_log,
             &quit,
         ],
@@ -468,6 +508,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
     let state = app.state::<AppState>();
     *state.status_item.lock().unwrap() = Some(status);
+    *state.hint_item.lock().unwrap() = Some(hint);
     *state.english_item.lock().unwrap() = Some(english);
     *state.hinglish_item.lock().unwrap() = Some(hinglish);
     *state.cleanup_item.lock().unwrap() = Some(cleanup_item);
@@ -491,6 +532,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = i.set_checked(on);
                 };
             }
+            "settings" => settings::open_window(app),
             "log" => {
                 if let Some(p) = log::path() {
                     let _ = std::process::Command::new("notepad").arg(p).spawn();
@@ -503,33 +545,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-// ---------- Pill window ----------
-
-fn place_pill(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("pill") else { return };
-    // Click-through and never steals focus from the app you're typing in.
-    let _ = win.set_ignore_cursor_events(true);
-    let _ = win.set_focusable(false);
-    if let Ok(Some(monitor)) = win.primary_monitor() {
-        let area = monitor.work_area();
-        let size = win.outer_size().unwrap_or_default();
-        let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
-        let y = area.position.y + area.size.height as i32 - size.height as i32 - (12.0 * monitor.scale_factor()) as i32;
-        let _ = win.set_position(PhysicalPosition::new(x, y));
-    }
-}
-
 fn main() {
-    let hotkey = Shortcut::new(Some(Modifiers::CONTROL), Code::Backquote);
-    let switch_key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Backquote);
-
     tauri::Builder::default()
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts([hotkey, switch_key])
-                .expect("hotkey")
                 .with_handler(move |app, shortcut, event| {
-                    if shortcut == &switch_key {
+                    let (talk, switch) = *app.state::<AppState>().hotkeys.lock().unwrap();
+                    if shortcut == &switch {
                         if event.state == ShortcutState::Pressed {
                             let next = match app.state::<AppState>().settings.lock().unwrap().output {
                                 OutputLanguage::English => OutputLanguage::Hinglish,
@@ -537,7 +559,7 @@ fn main() {
                             };
                             set_output(app, next);
                         }
-                    } else if shortcut == &hotkey {
+                    } else if shortcut == &talk {
                         match event.state {
                             ShortcutState::Pressed => on_press(app),
                             ShortcutState::Released => on_release(app),
@@ -546,7 +568,28 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![current_status])
+        // The settings window hides instead of closing, so Parrot keeps running.
+        .on_window_event(|window, event| {
+            if window.label() == "settings" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    // In case it was closed mid-way through recording a new shortcut.
+                    let app = window.app_handle().clone();
+                    settings::pause_hotkeys(app, false);
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            current_status,
+            settings::get_settings,
+            settings::pill_layout,
+            settings::save_word,
+            settings::remove_word,
+            settings::pause_hotkeys,
+            settings::set_hotkey,
+            settings::set_pill_position
+        ])
         .setup(|app| {
             let handle = app.handle().clone();
             if let Ok(dir) = handle.path().app_local_data_dir() {
@@ -558,6 +601,11 @@ fn main() {
             let settings = load_settings(&handle);
             app.manage(AppState {
                 phase: Mutex::new(Phase::Starting),
+                hotkeys: Mutex::new((
+                    settings::parse(settings::DEFAULT_TALK).unwrap(),
+                    settings::parse(settings::DEFAULT_SWITCH).unwrap(),
+                )),
+                hint_item: Mutex::new(None),
                 started_at: Mutex::new(None),
                 recorder,
                 engine: Arc::new(Mutex::new(None)),
@@ -571,7 +619,8 @@ fn main() {
                 loaded_lang: Mutex::new(None),
             });
             build_tray(&handle)?;
-            place_pill(&handle);
+            settings::register_from_settings(&handle);
+            settings::place_pill(&handle);
             boot_engine(handle);
             Ok(())
         })

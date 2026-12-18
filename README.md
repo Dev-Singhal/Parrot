@@ -27,8 +27,9 @@ Tap <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>`</kbd> (or use the tray menu) to 
 |---|---|
 | v0.1 | Hold-to-talk, local Whisper on GPU with CPU fallback, paste at cursor, English / Hinglish toggle, animated pill |
 | v0.2 | **AI cleanup** for English: removes "um"s, applies spoken corrections ("five hours, actually no, three" → "3 hours"), formats numbers and times |
-| v0.3 (now) | **Dedicated Hinglish speech model** ([Oriserve Whisper-Hindi2Hinglish-Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex)) that writes Roman Hinglish directly |
-| Next | **Prompt** mode (turns rambling into a clear AI prompt), personal word list |
+| v0.3 | **Dedicated Hinglish speech model** ([Oriserve Whisper-Hindi2Hinglish-Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex)) that writes Roman Hinglish directly |
+| v0.4 (now) | **Settings window**: personal word library (with "often misheard as" fixes), custom hotkeys, pill position |
+| Next | **Prompt** mode (turns rambling into a clear AI prompt) |
 | Later | Custom hotkey, personal dictionary, motion polish, settings window |
 
 ## Tech

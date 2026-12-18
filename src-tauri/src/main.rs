@@ -7,6 +7,7 @@ mod format;
 mod log;
 mod model;
 mod paste;
+mod spell;
 mod transcribe;
 mod translit;
 
@@ -233,7 +234,7 @@ fn on_release(app: &AppHandle) {
             let settings = state.settings.lock().unwrap().clone();
             let mut text = text;
             if lang == OutputLanguage::Hinglish {
-                let roman = translit::to_hinglish(&text);
+                let roman = spell::chat_spelling(&translit::to_hinglish(&text));
                 plog!("Hindi: {text:?} → Hinglish: {roman:?}");
                 text = roman;
             }

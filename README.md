@@ -12,7 +12,7 @@ Parrot runs entirely on your own computer. Your voice never leaves your laptop.
 3. Click into any text box — ChatGPT, Claude, Slack, Word, WhatsApp, anywhere.
 4. **Hold <kbd>Ctrl</kbd> + <kbd>`</kbd>**, speak, then release. The text is typed for you.
 
-Right-click the tray icon to switch between **English** and **Hinglish (beta)** output.
+Tap <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>`</kbd> (or use the tray menu) to switch between **English** and **Hinglish**. The pill shows **EN** or **HI** while you talk.
 
 ## What makes it different
 

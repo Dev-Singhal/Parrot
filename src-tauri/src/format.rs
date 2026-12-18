@@ -87,6 +87,12 @@ pub fn fix_times(text: &str) -> String {
         if let Some(ampm) = as_ampm(core) {
             let prev_is_time = i > 0 && out.last().map(|p| is_time(p)).unwrap_or(false);
             if prev_is_time {
+                // "7.30 pm" → "7:30 PM"
+                if let Some(prev) = out.last_mut() {
+                    if prev.contains('.') && !prev.contains(':') {
+                        *prev = prev.replacen('.', ":", 1);
+                    }
+                }
                 // "p.m." swallowed its dot; if that dot also ended the sentence, keep one.
                 let ends_sentence = i + 1 == words.len()
                     || words[i + 1].chars().next().map(|c| c.is_uppercase()).unwrap_or(false);
@@ -131,7 +137,7 @@ fn is_time(s: &str) -> bool {
     if s.is_empty() || s.len() > 5 {
         return false;
     }
-    let mut parts = s.split(':');
+    let mut parts = s.split(|c| c == ':' || c == '.');
     let h = parts.next().unwrap_or("");
     let m = parts.next();
     let h_ok = !h.is_empty() && h.len() <= 2 && h.chars().all(|c| c.is_ascii_digit());
@@ -145,7 +151,7 @@ fn split_attached(s: &str) -> Option<(String, &'static str)> {
         if lower.ends_with(suffix) && lower.len() > suffix.len() {
             let num = &s[..s.len() - suffix.len()];
             if is_time(num) && num.chars().last().map(|c| c.is_ascii_digit()).unwrap_or(false) {
-                return Some((num.to_string(), as_ampm(suffix).unwrap()));
+                return Some((num.replacen('.', ":", 1), as_ampm(suffix).unwrap()));
             }
         }
     }
@@ -174,5 +180,8 @@ mod tests {
         assert_eq!(fix_times("It's 3 pm."), "It's 3 PM.");
         assert_eq!(fix_times("At 6 p.m. we leave"), "At 6 PM we leave");
         assert_eq!(fix_times("At 6 p.m. We leave"), "At 6 PM. We leave");
+        assert_eq!(fix_times("Let's meet at 7.30 p.m. with Maria."), "Let's meet at 7:30 PM with Maria.");
+        assert_eq!(fix_times("call at 10am on Monday."), "call at 10 AM on Monday.");
+        assert_eq!(fix_times("version 2.5 is out"), "version 2.5 is out");
     }
 }

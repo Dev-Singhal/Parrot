@@ -88,6 +88,13 @@
     color: var(--amber); background: rgba(245, 184, 74, 0.12); border: 1px solid rgba(245, 184, 74, 0.3);
   }
   .badge[hidden] { display: none; }
+  /* Which language Parrot is listening for: EN or HI. */
+  .mode {
+    font-size: 10px; font-weight: 600; letter-spacing: 0.08em;
+    padding: 3px 6px; border-radius: 6px; flex: none;
+    color: rgba(238,243,238,0.75); background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+  }
+  .mode.hi { color: #ffcf8a; background: rgba(255,170,60,0.10); border-color: rgba(255,170,60,0.35); }
 
   .bar { width: 96px; flex: none; height: 4px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
   #msg { max-width: calc(100vw - 56px); overflow: hidden; text-overflow: ellipsis; }
@@ -101,6 +108,7 @@
     <div class="part p-wave">
       <div id="parrot" class="parrot"></div>
       <canvas id="wave"></canvas>
+      <span id="modeTag" class="mode">EN</span>
       <span id="liveBadge" class="badge" hidden>CPU</span>
     </div>
     <div class="part p-done">
@@ -249,6 +257,8 @@
         break;
       case "listening":
         history.fill(0); target = 0; current = 0;
+        $("modeTag").textContent = ev.mode || "EN";
+        $("modeTag").classList.toggle("hi", ev.mode === "HI");
         $("liveBadge").hidden = true;
         setState("listening");
         break;
@@ -289,10 +299,10 @@
     const demo = [
       [0, { kind: "setup", progress: 0.85, label: "Downloading AI cleanup" }],
       [1800, { kind: "ready", device: "RTX 3050" }],
-      [4200, { kind: "listening" }],
+      [4200, { kind: "listening", mode: "EN" }],
       [7200, { kind: "thinking" }],
       [8400, { kind: "done", ms: 920, device: "GPU" }],
-      [10400, { kind: "listening" }],
+      [10400, { kind: "listening", mode: "HI" }],
       [12400, { kind: "thinking" }],
       [14400, { kind: "done", ms: 3100, device: "CPU" }],
       [16400, { kind: "nothing" }],

@@ -24,6 +24,8 @@ use transcribe::{Device, Engine, OutputLanguage};
 
 /// Hold to talk, release to paste.
 const HOTKEY_LABEL: &str = "Ctrl + `";
+/// Tap to switch between English and Hinglish.
+const SWITCH_LABEL: &str = "Ctrl + Shift + `";
 
 // Ask laptop graphics drivers to run Parrot on the dedicated GPU (NVIDIA / AMD)
 // instead of the power-saving integrated one. build.rs exports these symbols.
@@ -50,7 +52,8 @@ enum UiEvent {
     /// Model loading into memory.
     Loading,
     Ready { device: String },
-    Listening,
+    /// `mode` is "EN" or "HI", shown as a small tag on the pill.
+    Listening { mode: String },
     Level { value: f32 },
     Thinking,
     Done { text: String, device: Device, ms: u128 },
@@ -159,7 +162,11 @@ fn on_press(app: &AppHandle) {
             *phase = Phase::Recording;
             *state.started_at.lock().unwrap() = Some(Instant::now());
             state.recorder.start();
-            emit(app, UiEvent::Listening);
+            let mode = match state.settings.lock().unwrap().output {
+                OutputLanguage::English => "EN",
+                OutputLanguage::Hinglish => "HI",
+            };
+            emit(app, UiEvent::Listening { mode: mode.into() });
         }
         Phase::Starting => emit(
             app,
@@ -348,7 +355,7 @@ fn load_speech(app: &AppHandle, lang: OutputLanguage) -> Result<Option<String>, 
             };
             plog!("{which} speech model ready ({})", spec.file);
             set_status(app, &format!("{which} · ready on {device} — hold {HOTKEY_LABEL}"));
-            emit(app, UiEvent::Ready { device });
+            emit(app, UiEvent::Ready { device: format!("{device} · {which}") });
             Ok(full)
         }
         Err(e) => {
@@ -397,6 +404,13 @@ fn set_output(app: &AppHandle, lang: OutputLanguage) {
         let _ = i.set_checked(lang == OutputLanguage::Hinglish);
     };
 
+    let name = match lang {
+        OutputLanguage::English => "English",
+        OutputLanguage::Hinglish => "Hinglish",
+    };
+    plog!("Switched to {name}");
+    emit(app, UiEvent::Info { message: format!("Switched to {name}") });
+
     // Swap the speech model if a different one is needed (after any dictation in progress).
     if *state.loaded_lang.lock().unwrap() == Some(lang) {
         return;
@@ -429,7 +443,7 @@ fn set_output(app: &AppHandle, lang: OutputLanguage) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let output = app.state::<AppState>().settings.lock().unwrap().output;
     let status = MenuItem::with_id(app, "status", "Starting…", false, None::<&str>)?;
-    let hint = MenuItem::with_id(app, "hint", format!("Hold {HOTKEY_LABEL} to dictate"), false, None::<&str>)?;
+    let hint = MenuItem::with_id(app, "hint", format!("Hold {HOTKEY_LABEL} to dictate · {SWITCH_LABEL} to switch language"), false, None::<&str>)?;
     let english = CheckMenuItem::with_id(app, "out_en", "Type in English", true, output == OutputLanguage::English, None::<&str>)?;
     let hinglish = CheckMenuItem::with_id(app, "out_hi", "Type in Hinglish (beta)", true, output == OutputLanguage::Hinglish, None::<&str>)?;
     let cleanup_on = app.state::<AppState>().settings.lock().unwrap().cleanup;
@@ -506,14 +520,23 @@ fn place_pill(app: &AppHandle) {
 
 fn main() {
     let hotkey = Shortcut::new(Some(Modifiers::CONTROL), Code::Backquote);
+    let switch_key = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Backquote);
 
     tauri::Builder::default()
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts([hotkey])
+                .with_shortcuts([hotkey, switch_key])
                 .expect("hotkey")
                 .with_handler(move |app, shortcut, event| {
-                    if shortcut == &hotkey {
+                    if shortcut == &switch_key {
+                        if event.state == ShortcutState::Pressed {
+                            let next = match app.state::<AppState>().settings.lock().unwrap().output {
+                                OutputLanguage::English => OutputLanguage::Hinglish,
+                                OutputLanguage::Hinglish => OutputLanguage::English,
+                            };
+                            set_output(app, next);
+                        }
+                    } else if shortcut == &hotkey {
                         match event.state {
                             ShortcutState::Pressed => on_press(app),
                             ShortcutState::Released => on_release(app),

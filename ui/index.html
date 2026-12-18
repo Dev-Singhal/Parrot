@@ -216,7 +216,7 @@
     switch (ev.kind) {
       case "setup": {
         const pct = Math.round((ev.progress || 0) * 100);
-        $("setupLabel").textContent = "Setting up Parrot";
+        $("setupLabel").textContent = ev.label || "Setting up Parrot";
         $("setupBar").style.width = pct + "%";
         $("setupPct").textContent = pct + "%";
         if (mode !== "setup") setState("setup");
@@ -251,6 +251,10 @@
         setState("done", 1500);
         break;
       }
+      case "info":
+        $("msg").textContent = ev.message;
+        setState("message", 2200);
+        break;
       case "nothing":
         message("Didn't catch that", false, 1600);
         break;

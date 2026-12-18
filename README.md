@@ -25,13 +25,14 @@ Right-click the tray icon to switch between **English** and **Hinglish (beta)** 
 
 | Version | What's in it |
 |---|---|
-| v0 (now) | Hold-to-talk, local Whisper on GPU with CPU fallback, paste at cursor, English / Hinglish toggle, animated pill |
-| v1 (next) | Local LLM clean-up: **Polish** mode (removes "um", fixes self-corrections) and **Prompt** mode (turns rambling into a clear AI prompt); reliable Hinglish output |
+| v0.1 | Hold-to-talk, local Whisper on GPU with CPU fallback, paste at cursor, English / Hinglish toggle, animated pill |
+| v0.2 (now) | **AI cleanup** for English: removes "um"s, applies spoken corrections ("five hours, actually no, three" → "3 hours"), formats numbers and times |
+| Next | **Prompt** mode (turns rambling into a clear AI prompt), reliable Hinglish cleanup, personal word list |
 | Later | Custom hotkey, personal dictionary, motion polish, settings window |
 
 ## Tech
 
-Tauri 2 (Rust) · whisper.cpp via `whisper-rs` with Vulkan GPU acceleration · large-v3-turbo model · plain HTML/CSS/Canvas UI.
+Tauri 2 (Rust) · whisper.cpp via `whisper-rs` with Vulkan GPU acceleration · Whisper large-v3-turbo (speech) · [Spokenly Cleanup 1](https://huggingface.co/spokenly/cleanup-1) on llama.cpp (cleanup) · plain HTML/CSS/Canvas UI with a Lottie parrot.
 
 Windows installers are built automatically by GitHub Actions on every push (see the **Actions** tab → latest run → *Parrot-Windows-installer*).
 

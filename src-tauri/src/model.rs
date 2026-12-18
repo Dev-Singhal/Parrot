@@ -1,38 +1,59 @@
-//! Finds the speech model on disk, downloading it once on first run.
+//! Finds Parrot's two AI models on disk, downloading each once on first run.
+//!
+//! - Speech model: Whisper large-v3-turbo (8-bit), turns your voice into text.
+//! - Cleanup model: Spokenly Cleanup 1 (8-bit), removes "um"s, applies spoken
+//!   corrections ("five hours, actually no, three" → "3 hours"), fixes numbers and
+//!   punctuation. English only for now.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-/// 8-bit version of large-v3-turbo: noticeably more accurate than the 5-bit one we
-/// started with, for ~300 MB more and a small speed cost.
-pub const MODEL_FILE: &str = "ggml-large-v3-turbo-q8_0.bin";
-const MODEL_URL: &str =
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin";
+pub struct ModelSpec {
+    pub file: &'static str,
+    pub url: &'static str,
+    /// Anything smaller than this is a broken/partial download.
+    pub min_bytes: u64,
+    pub approx_bytes: u64,
+    pub label: &'static str,
+}
+
+pub const SPEECH: ModelSpec = ModelSpec {
+    file: "ggml-large-v3-turbo-q8_0.bin",
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin",
+    min_bytes: 800 * 1024 * 1024,
+    approx_bytes: 874_000_000,
+    label: "speech model",
+};
+
+pub const CLEANUP: ModelSpec = ModelSpec {
+    file: "cleanup-1-q8_0.gguf",
+    url: "https://huggingface.co/spokenly/cleanup-1-gguf/resolve/main/cleanup-1-q8_0.gguf",
+    min_bytes: 550 * 1024 * 1024,
+    approx_bytes: 639_000_000,
+    label: "cleanup model",
+};
+
 /// Older model files we no longer use; deleted to free disk space.
 const OLD_MODELS: &[&str] = &["ggml-large-v3-turbo-q5_0.bin"];
-/// Anything smaller than this is a broken/partial download.
-const MIN_BYTES: u64 = 800 * 1024 * 1024;
 
 /// Removes model files from earlier Parrot versions.
-pub fn remove_old(path: &Path) {
-    if let Some(dir) = path.parent() {
-        for old in OLD_MODELS {
-            let _ = fs::remove_file(dir.join(old));
-        }
+pub fn remove_old(data_dir: &Path) {
+    for old in OLD_MODELS {
+        let _ = fs::remove_file(data_dir.join("models").join(old));
     }
 }
 
-pub fn model_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("models").join(MODEL_FILE)
+pub fn path(data_dir: &Path, spec: &ModelSpec) -> PathBuf {
+    data_dir.join("models").join(spec.file)
 }
 
-pub fn is_ready(path: &Path) -> bool {
-    fs::metadata(path).map(|m| m.len() >= MIN_BYTES).unwrap_or(false)
+pub fn is_ready(path: &Path, spec: &ModelSpec) -> bool {
+    fs::metadata(path).map(|m| m.len() >= spec.min_bytes).unwrap_or(false)
 }
 
-/// Downloads the model. `on_progress` receives 0.0..=1.0.
-pub fn download<F: FnMut(f32)>(path: &Path, mut on_progress: F) -> Result<(), String> {
+/// Downloads a model. `on_progress` receives 0.0..=1.0.
+pub fn download<F: FnMut(f32)>(path: &Path, spec: &ModelSpec, mut on_progress: F) -> Result<(), String> {
     let dir = path.parent().ok_or("bad model path")?;
     fs::create_dir_all(dir).map_err(|e| format!("Could not create model folder: {e}"))?;
     let tmp = path.with_extension("part");
@@ -42,11 +63,11 @@ pub fn download<F: FnMut(f32)>(path: &Path, mut on_progress: F) -> Result<(), St
         .build()
         .map_err(|e| e.to_string())?;
     let mut resp = client
-        .get(MODEL_URL)
+        .get(spec.url)
         .send()
         .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("Could not download the speech model: {e}"))?;
-    let total = resp.content_length().unwrap_or(874_000_000);
+        .map_err(|e| format!("Could not download the {}: {e}", spec.label))?;
+    let total = resp.content_length().unwrap_or(spec.approx_bytes);
 
     let mut file = File::create(&tmp).map_err(|e| format!("Could not save model: {e}"))?;
     let mut buf = vec![0u8; 1 << 16];
@@ -67,9 +88,9 @@ pub fn download<F: FnMut(f32)>(path: &Path, mut on_progress: F) -> Result<(), St
     }
     file.flush().ok();
     drop(file);
-    if done < MIN_BYTES {
+    if done < spec.min_bytes {
         let _ = fs::remove_file(&tmp);
-        return Err("The speech model download was incomplete. Restart Parrot to retry.".into());
+        return Err(format!("The {} download was incomplete. Restart Parrot to retry.", spec.label));
     }
     fs::rename(&tmp, path).map_err(|e| format!("Could not save model: {e}"))?;
     Ok(())

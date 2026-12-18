@@ -90,6 +90,11 @@ impl Engine {
         Ok(engine)
     }
 
+    /// Full GPU name as the driver reports it.
+    pub fn gpu_full_name(&self) -> Option<String> {
+        self.gpu.as_ref().map(|g| g.name.clone())
+    }
+
     /// Short, readable GPU name for the UI, e.g. "RTX 3050".
     pub fn gpu_label(&self) -> Option<String> {
         self.gpu.as_ref().map(|g| short_gpu_name(&g.name))

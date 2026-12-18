@@ -2,3 +2,5 @@ src-tauri/target/
 src-tauri/gen/
 *.part
 .DS_Store
+src-tauri/llm/*.exe
+src-tauri/llm/*.dll

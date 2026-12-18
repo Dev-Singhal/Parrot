@@ -2,6 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod cleanup;
+mod format;
 mod log;
 mod model;
 mod paste;
@@ -15,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, RunEvent};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
 use transcribe::{Device, Engine, OutputLanguage};
 
@@ -41,7 +43,9 @@ const MIN_RECORDING: Duration = Duration::from_millis(350);
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum UiEvent {
     /// First-run model download.
-    Setup { progress: f32 },
+    Setup { progress: f32, label: String },
+    /// A short message in the pill.
+    Info { message: String },
     /// Model loading into memory.
     Loading,
     Ready { device: String },
@@ -74,14 +78,21 @@ fn current_status(state: tauri::State<'_, AppState>) -> Option<UiEvent> {
 
 // ---------- Settings ----------
 
+fn yes() -> bool {
+    true
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Settings {
     output: OutputLanguage,
+    /// AI cleanup of English dictations (fillers, corrections, numbers).
+    #[serde(default = "yes")]
+    cleanup: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { output: OutputLanguage::English }
+        Self { output: OutputLanguage::English, cleanup: true }
     }
 }
 
@@ -124,7 +135,9 @@ struct AppState {
     status_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     english_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     hinglish_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    cleanup_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     last_status: Mutex<Option<UiEvent>>,
+    cleaner: Mutex<Option<cleanup::Cleanup>>,
 }
 
 fn set_status(app: &AppHandle, text: &str) {
@@ -201,6 +214,27 @@ fn on_release(app: &AppHandle) {
                 None => Err("Speech model isn't loaded yet".into()),
             }
         };
+
+        // AI cleanup (English only), then small formatting fixes.
+        let result = result.map(|(text, device)| {
+            if text.is_empty() {
+                return (text, device);
+            }
+            let settings = state.settings.lock().unwrap().clone();
+            let mut text = text;
+            if settings.cleanup && lang == OutputLanguage::English {
+                if let Some(c) = state.cleaner.lock().unwrap().as_ref() {
+                    match c.clean(&text) {
+                        Ok(cleaned) => {
+                            plog!("Raw: {text:?} → Clean: {cleaned:?}");
+                            text = cleaned;
+                        }
+                        Err(e) => plog!("Cleanup skipped: {e}"),
+                    }
+                }
+            }
+            (format::fix_times(&text), device)
+        });
         let ms = t0.elapsed().as_millis();
 
         match result {
@@ -230,36 +264,85 @@ fn boot_engine(app: AppHandle) {
                 return;
             }
         };
-        let path = model::model_path(&data_dir);
-        if !model::is_ready(&path) {
+        model::remove_old(&data_dir);
+
+        // 1) Speech model
+        let path = model::path(&data_dir, &model::SPEECH);
+        if !model::is_ready(&path, &model::SPEECH) {
             set_status(&app, "Downloading speech model (one time, ~875 MB)…");
-            emit(&app, UiEvent::Setup { progress: 0.0 });
-            let app2 = app.clone();
-            if let Err(e) = model::download(&path, |p| emit(&app2, UiEvent::Setup { progress: p })) {
+            if let Err(e) = download_with_progress(&app, &path, &model::SPEECH, "Setting up Parrot") {
                 set_status(&app, "Setup failed — restart Parrot to retry");
                 emit(&app, UiEvent::Error { message: e });
                 return;
             }
         }
-
-        model::remove_old(&path);
         set_status(&app, "Loading speech model…");
         emit(&app, UiEvent::Loading);
-        match Engine::load(&path) {
+        let gpu_name = match Engine::load(&path) {
             Ok(engine) => {
                 let device = engine.gpu_label().unwrap_or_else(|| "CPU".to_string());
+                let full = engine.gpu_full_name();
                 let state = app.state::<AppState>();
                 *state.engine.lock().unwrap() = Some(engine);
                 *state.phase.lock().unwrap() = Phase::Ready;
                 set_status(&app, &format!("Ready on {device} — hold {HOTKEY_LABEL}"));
                 emit(&app, UiEvent::Ready { device });
+                full
             }
             Err(e) => {
                 set_status(&app, "Could not load speech model");
                 emit(&app, UiEvent::Error { message: e });
+                return;
+            }
+        };
+
+        // 2) AI cleanup model (Parrot already works while this sets up).
+        let cpath = model::path(&data_dir, &model::CLEANUP);
+        if !model::is_ready(&cpath, &model::CLEANUP) {
+            if let Err(e) = download_with_progress(&app, &cpath, &model::CLEANUP, "Downloading AI cleanup") {
+                plog!("Cleanup model download failed: {e}");
+                return;
             }
         }
+        let server = app
+            .path()
+            .resource_dir()
+            .map(|d| d.join("llm").join(if cfg!(windows) { "llama-server.exe" } else { "llama-server" }))
+            .unwrap_or_default();
+        match cleanup::Cleanup::start(&server, &cpath, gpu_name.as_deref()) {
+            Ok(c) => {
+                plog!("AI cleanup ready on {}", c.device);
+                *app.state::<AppState>().cleaner.lock().unwrap() = Some(c);
+                if *app.state::<AppState>().phase.lock().unwrap() == Phase::Ready {
+                    emit(&app, UiEvent::Info { message: "AI cleanup ready".into() });
+                }
+            }
+            Err(e) => plog!("AI cleanup unavailable: {e}"),
+        }
     });
+}
+
+/// Downloads a model, showing progress in the pill when Parrot isn't busy dictating.
+fn download_with_progress(
+    app: &AppHandle,
+    path: &std::path::Path,
+    spec: &model::ModelSpec,
+    label: &str,
+) -> Result<(), String> {
+    let busy = |app: &AppHandle| {
+        matches!(*app.state::<AppState>().phase.lock().unwrap(), Phase::Recording | Phase::Processing)
+    };
+    let mut last = -1i32;
+    model::download(path, spec, |p| {
+        let pct = (p * 100.0) as i32;
+        if pct != last {
+            last = pct;
+            set_status(app, &format!("{label}… {pct}%"));
+            if !busy(app) {
+                emit(app, UiEvent::Setup { progress: p, label: label.to_string() });
+            }
+        }
+    })
 }
 
 // ---------- Tray menu ----------
@@ -285,6 +368,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let hint = MenuItem::with_id(app, "hint", format!("Hold {HOTKEY_LABEL} to dictate"), false, None::<&str>)?;
     let english = CheckMenuItem::with_id(app, "out_en", "Type in English", true, output == OutputLanguage::English, None::<&str>)?;
     let hinglish = CheckMenuItem::with_id(app, "out_hi", "Type in Hinglish (beta)", true, output == OutputLanguage::Hinglish, None::<&str>)?;
+    let cleanup_on = app.state::<AppState>().settings.lock().unwrap().cleanup;
+    let cleanup_item = CheckMenuItem::with_id(app, "cleanup", "AI cleanup (English)", true, cleanup_on, None::<&str>)?;
     let open_log = MenuItem::with_id(app, "log", "Open log", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Parrot", true, None::<&str>)?;
     let menu = Menu::with_items(
@@ -295,6 +380,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &english,
             &hinglish,
+            &cleanup_item,
             &PredefinedMenuItem::separator(app)?,
             &open_log,
             &quit,
@@ -305,6 +391,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     *state.status_item.lock().unwrap() = Some(status);
     *state.english_item.lock().unwrap() = Some(english);
     *state.hinglish_item.lock().unwrap() = Some(hinglish);
+    *state.cleanup_item.lock().unwrap() = Some(cleanup_item);
 
     TrayIconBuilder::with_id("parrot")
         .icon(app.default_window_icon().cloned().expect("app icon missing"))
@@ -313,6 +400,18 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "out_en" => set_output(app, OutputLanguage::English),
             "out_hi" => set_output(app, OutputLanguage::Hinglish),
+            "cleanup" => {
+                let state = app.state::<AppState>();
+                let on = {
+                    let mut s = state.settings.lock().unwrap();
+                    s.cleanup = !s.cleanup;
+                    save_settings(app, &s);
+                    s.cleanup
+                };
+                if let Some(i) = state.cleanup_item.lock().unwrap().as_ref() {
+                    let _ = i.set_checked(on);
+                };
+            }
             "log" => {
                 if let Some(p) = log::path() {
                     let _ = std::process::Command::new("notepad").arg(p).spawn();
@@ -378,13 +477,23 @@ fn main() {
                 status_item: Mutex::new(None),
                 english_item: Mutex::new(None),
                 hinglish_item: Mutex::new(None),
+                cleanup_item: Mutex::new(None),
                 last_status: Mutex::new(None),
+                cleaner: Mutex::new(None),
             });
             build_tray(&handle)?;
             place_pill(&handle);
             boot_engine(handle);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Parrot");
+        .build(tauri::generate_context!())
+        .expect("error while building Parrot")
+        .run(|app, event| {
+            // Shut the background cleanup engine down with Parrot.
+            if let RunEvent::Exit = event {
+                if let Some(mut c) = app.state::<AppState>().cleaner.lock().unwrap().take() {
+                    c.stop();
+                }
+            }
+        });
 }

@@ -15,10 +15,9 @@ pub fn paste(text: &str) -> Result<(), String> {
     sleep(Duration::from_millis(40));
 
     let mut enigo = Enigo::new(&Settings::default()).map_err(|e| format!("Keyboard unavailable: {e}"))?;
-    // Make sure the hotkey's modifiers aren't still "down" from the user's hand.
-    for k in [Key::Shift, Key::Alt, Key::Meta] {
-        let _ = enigo.key(k, Direction::Release);
-    }
+    // Only Ctrl+V. (Earlier versions also sent "release Alt/Shift/Win" first; a stray
+    // Alt release makes Chrome and other apps move focus to their menu, so the paste
+    // landed in the wrong place.)
     enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
     let r = enigo.key(Key::Unicode('v'), Direction::Click);
     enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string())?;

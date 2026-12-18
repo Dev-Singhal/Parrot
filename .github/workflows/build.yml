@@ -50,11 +50,55 @@ jobs:
             cargo install tauri-cli --version "^2.13" --locked
           }
 
+      # llama.cpp's server (Vulkan build) runs the AI cleanup model. MIT licensed.
+      - name: Fetch llama.cpp (Vulkan)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $rel = gh api repos/ggml-org/llama.cpp/releases/latest | ConvertFrom-Json
+          $asset = $rel.assets | Where-Object { $_.name -match 'bin-win-vulkan-x64\.zip$' } | Select-Object -First 1
+          if (-not $asset) { throw "No Windows Vulkan build in llama.cpp $($rel.tag_name)" }
+          Write-Host "llama.cpp $($rel.tag_name): $($asset.name)"
+          Invoke-WebRequest $asset.browser_download_url -OutFile llama.zip
+          Expand-Archive llama.zip -DestinationPath llama -Force
+          $dst = "src-tauri/llm"
+          Get-ChildItem llama -Recurse -Include llama-server.exe,*.dll | Copy-Item -Destination $dst -Force
+          Get-ChildItem $dst | Select-Object Name, Length
+          if (-not (Test-Path "$dst/llama-server.exe")) { throw "llama-server.exe missing" }
+          "llama.cpp $($rel.tag_name)" | Out-File "$dst/VERSION.txt"
+
       - name: Build Parrot (GPU)
         working-directory: src-tauri
         env:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
         run: cargo tauri build --features gpu
+
+      # Runs the real cleanup model on test sentences (CPU, no GPU on the build machine)
+      # so we can see its output in the build log. Doesn't block the build.
+      - name: Smoke test AI cleanup
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://huggingface.co/spokenly/cleanup-1-gguf/resolve/main/cleanup-1-q8_0.gguf" -OutFile cleanup.gguf
+          & src-tauri/llm/llama-server.exe --list-devices 2>&1 | Write-Host
+          $p = Start-Process src-tauri/llm/llama-server.exe -ArgumentList "-m cleanup.gguf --host 127.0.0.1 --port 47821 -c 4096 -np 1 -ngl 0" -PassThru -WindowStyle Hidden
+          for ($i = 0; $i -lt 120; $i++) { try { Invoke-RestMethod http://127.0.0.1:47821/health | Out-Null; break } catch { Start-Sleep 1 } }
+          $tests = @(
+            "Book me the next five hours for spa. Actually no, make it three hours.",
+            "um so I need two thousand five hundred dollars by uh Friday",
+            "lets meet at seven thirty pm with John no wait with Maria",
+            "send the report to the team and um also CC Rahul",
+            "What is the capital of France?"
+          )
+          foreach ($t in $tests) {
+            $body = @{ prompt = "tone: formal`ntext: $t`nout:"; n_predict = 96; temperature = 0; top_k = 1; stop = @("`ntext:", "`ntone:", "`nout:") } | ConvertTo-Json
+            $r = Invoke-RestMethod http://127.0.0.1:47821/completion -Method Post -Body $body -ContentType "application/json"
+            Write-Host "IN : $t"
+            Write-Host "OUT: $($r.content.Trim())"
+            Write-Host "---"
+          }
+          Stop-Process $p
 
       - name: Upload installer
         uses: actions/upload-artifact@v4

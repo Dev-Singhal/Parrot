@@ -124,19 +124,34 @@ jobs:
           for ($i = 0; $i -lt 180; $i++) { try { Invoke-RestMethod http://127.0.0.1:47822/health | Out-Null; break } catch { Start-Sleep 1 } }
           $edit = "You are the editing assistant inside a dictation app. You get a piece of TEXT and a spoken INSTRUCTION. Apply the instruction to the text. Reply with only the finished text: no explanation, no preamble, no quotation marks, no notes. Keep the text's language unless the instruction asks for another. Hinglish means Hindi written in Roman letters mixed with English, the way people text in India."
           $write = "You are the writing assistant inside a dictation app. The user says what they want written. Write it. Reply with only the text they asked for: no explanation, no preamble, no quotation marks, no notes. Keep it as short as the request allows. Hinglish means Hindi written in Roman letters mixed with English, the way people text in India."
+          $exEdit = @(
+            @("INSTRUCTION: Make it friendlier.`n`nTEXT:`nSend the invoice today.", "Hey! Could you send the invoice over today? Thanks so much!"),
+            @("INSTRUCTION: Shorter.`n`nTEXT:`nI just wanted to quickly check in and see whether you might have had a chance to look at the proposal I sent last week.", "Did you get a chance to look at last week's proposal?")
+          )
+          $exHiEdit = @("INSTRUCTION: Translate to Hinglish.`n`nTEXT:`nCan you call me when you reach home? I want to discuss the plan for tomorrow.", "Ghar pahunch ke mujhe call kar sakte ho? Kal ke plan ke baare mein baat karni hai.")
+          $exWrite = @(@("A short message telling the team the meeting moved to 4 PM.", "Hi team, quick update: today's meeting has moved to 4 PM. See you then!"))
+          $exHiWrite = @("In Hinglish, tell Rahul I'll be 10 minutes late.", "Rahul, main 10 minute late ho jaunga, thoda wait kar lena.")
           $text = "hey can u send me the deck by tmrw, i need it before the client call. thx"
           $tests = @(
-            @($edit, "INSTRUCTION: Make this more formal.`n`nTEXT:`n$text"),
-            @($edit, "INSTRUCTION: Shorter.`n`nTEXT:`n$text"),
-            @($edit, "INSTRUCTION: Translate to Hinglish.`n`nTEXT:`n$text"),
-            @($edit, "INSTRUCTION: Fix the grammar.`n`nTEXT:`nme and him goes to the office everyday but he dont like it"),
-            @($write, "A polite reply saying I can't make it on Friday but Monday works.")
+            @("edit", "Make this more formal.", $text),
+            @("edit", "Shorter.", $text),
+            @("edit", "Translate to Hinglish.", $text),
+            @("edit", "Translate to Hinglish.", "I'm running late, start the meeting without me and I'll join in ten minutes."),
+            @("edit", "Fix the grammar.", "me and him goes to the office everyday but he dont like it"),
+            @("write", "A polite reply saying I can't make it on Friday but Monday works.", ""),
+            @("write", "In Hinglish, ask mom what's for dinner tonight.", "")
           )
           foreach ($t in $tests) {
-            $body = @{ messages = @(@{ role = "system"; content = $t[0] }, @{ role = "user"; content = $t[1] }); temperature = 0.3; top_p = 0.9; max_tokens = 300 } | ConvertTo-Json -Depth 6
+            $hi = $t[1] -match "hinglish|hindi"
+            if ($t[0] -eq "edit") { $sys = $edit; $ex = @($exEdit); if ($hi) { $ex += ,$exHiEdit }; $user = "INSTRUCTION: $($t[1])`n`nTEXT:`n$($t[2])" }
+            else { $sys = $write; $ex = @($exWrite); if ($hi) { $ex += ,$exHiWrite }; $user = $t[1] }
+            $msgs = @(@{ role = "system"; content = $sys })
+            foreach ($e in $ex) { $msgs += @{ role = "user"; content = $e[0] }; $msgs += @{ role = "assistant"; content = $e[1] } }
+            $msgs += @{ role = "user"; content = $user }
+            $body = @{ messages = $msgs; temperature = 0.3; top_p = 0.9; max_tokens = 300 } | ConvertTo-Json -Depth 6
             $sw = [Diagnostics.Stopwatch]::StartNew()
             $r = Invoke-RestMethod http://127.0.0.1:47822/v1/chat/completions -Method Post -Body $body -ContentType "application/json"
-            Write-Host "IN : $($t[1])"
+            Write-Host "IN : [$($t[0])] $($t[1]) | $($t[2])"
             Write-Host "OUT: $($r.choices[0].message.content.Trim())   ($($sw.ElapsedMilliseconds) ms, CPU)"
             Write-Host "---"
           }

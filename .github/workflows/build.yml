@@ -159,11 +159,17 @@ jobs:
         working-directory: src-tauri
         run: cargo tauri build --features metal --bundles app,dmg
 
+      # The auto-updater installs a zipped copy of Parrot.app.
+      - name: Package Mac app for updates
+        run: tar -czf Parrot-Mac.app.tar.gz -C src-tauri/target/release/bundle/macos Parrot.app
+
       - name: Upload Mac app
         uses: actions/upload-artifact@v4
         with:
           name: Parrot-Mac
-          path: src-tauri/target/release/bundle/dmg/*.dmg
+          path: |
+            src-tauri/target/release/bundle/dmg/*.dmg
+            Parrot-Mac.app.tar.gz
           if-no-files-found: error
 
   # Tagged versions (e.g. v0.6.0) publish a release whose files always have the same
@@ -222,7 +228,37 @@ jobs:
             cp dl/Parrot-Windows-installer/*.exe out/Parrot-Setup.exe; echo "Windows installer: not signed"
           fi
           cp dl/Parrot-Mac/*.dmg out/Parrot-Mac.dmg
+          cp dl/Parrot-Mac/Parrot-Mac.app.tar.gz out/Parrot-Mac.app.tar.gz
           ls -la out
+
+      # Auto-updates: sign the final files with Parrot's update key and publish
+      # latest.json, which installed copies of Parrot check for new versions.
+      - name: Sign updates and write latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::No update key in secrets; skipping auto-update files."
+            exit 0
+          fi
+          cd out
+          npx --yes @tauri-apps/cli@2 signer sign Parrot-Setup.exe > /dev/null
+          npx --yes @tauri-apps/cli@2 signer sign Parrot-Mac.app.tar.gz > /dev/null
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          jq -n \
+            --arg v "${TAG#v}" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg notes "See https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
+            --arg wsig "$(cat Parrot-Setup.exe.sig)" --arg wurl "$base/Parrot-Setup.exe" \
+            --arg msig "$(cat Parrot-Mac.app.tar.gz.sig)" --arg murl "$base/Parrot-Mac.app.tar.gz" \
+            '{version:$v, notes:$notes, pub_date:$date, platforms:{
+               "windows-x86_64":{signature:$wsig, url:$wurl},
+               "darwin-aarch64":{signature:$msig, url:$murl}}}' > latest.json
+          rm -f *.sig
+          cat latest.json | head -c 400; echo
+
       - uses: softprops/action-gh-release@v2
         with:
           files: out/*

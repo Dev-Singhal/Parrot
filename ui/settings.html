@@ -136,6 +136,35 @@
 
   footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; }
 
+  .foot-links { display: flex; gap: 12px; white-space: nowrap; }
+  /* ---------- Update banner ---------- */
+  .update { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 12px 14px; border-radius: 14px;
+    background: linear-gradient(135deg, rgba(139,224,78,0.12), rgba(54,195,154,0.10)); border: 1px solid rgba(139,224,78,0.35); }
+  .update[hidden] { display: none; }
+  .update .msg { flex: 1; min-width: 0; }
+  .update strong { display: block; font-weight: 600; }
+  .update span { color: var(--muted); font-size: 12px; }
+  .update .bar { margin: 6px 0 0; height: 4px; }
+  /* ---------- Snippets ---------- */
+  .snip-form { display: grid; gap: 8px; margin-top: 10px; }
+  .snip-form input, .snip-form textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line);
+    border-radius: 8px; padding: 9px 11px; width: 100%; user-select: text; }
+  .snip-form textarea { min-height: 92px; resize: vertical; line-height: 1.45; }
+  .snip-form input::placeholder, .snip-form textarea::placeholder { color: var(--faint); }
+  .snip-form input:focus, .snip-form textarea:focus { outline: none; border-color: rgba(139,224,78,0.6); }
+  .snip-form .row { display: flex; gap: 8px; align-items: center; }
+  .snip-form .row .solid { flex: 1; }
+  .blank { display: inline-block; font-size: 11.5px; font-weight: 600; color: #ffcf8a; background: rgba(255,170,60,0.10);
+    border: 1px solid rgba(255,170,60,0.35); border-radius: 5px; padding: 0 5px; margin: 0 1px; }
+  .snips { list-style: none; margin-top: 4px; }
+  .snips li { display: flex; align-items: flex-start; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); animation: arrive 500ms var(--ease); }
+  .snips .text { flex: 1; min-width: 0; }
+  .snips .phrase { font-weight: 600; }
+  .snips .phrase::before { content: "“"; color: var(--faint); } .snips .phrase::after { content: "”"; color: var(--faint); }
+  .snips .paste { display: block; color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .snips .act { background: none; border: 0; color: var(--faint); cursor: pointer; padding: 6px 8px; border-radius: 6px; font: inherit; font-size: 12px; }
+  .snips .act:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+
   /* ---------- First-run walkthrough ---------- */
   .onboard { position: fixed; inset: 44px 0 0 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; padding: 6px 22px 18px; }
   .onboard[hidden] { display: none; }
@@ -255,6 +284,11 @@
   </div>
 
   <main>
+    <div class="update" id="update" hidden role="status">
+      <div class="msg"><strong id="upTitle">Parrot 0.0.0 is ready</strong><span id="upNote">Takes a few seconds. Parrot restarts on its own.</span>
+        <div class="bar" id="upBar" hidden><span></span></div></div>
+      <button class="solid" id="upBtn">Update and restart</button>
+    </div>
     <div class="status">
       <div class="status-line"><span class="led" id="led"></span><span id="statusText">Starting…</span></div>
       <div class="controls">
@@ -306,11 +340,23 @@
       <p class="error" id="wordErr" role="alert"></p>
       <ul class="words" id="words"></ul>
     </section>
+
+    <section aria-labelledby="h-snips">
+      <h2 id="h-snips">Snippets</h2>
+      <p class="hint">Say a short phrase and Parrot pastes text you've saved. Put a word in {braces} to fill it in as you speak.</p>
+      <form class="snip-form" id="snipForm" autocomplete="off">
+        <input type="text" id="snipSay" placeholder="When I say, e.g. design cover letter for {company}" aria-label="Phrase to say" />
+        <textarea id="snipText" placeholder="Paste this, e.g. Dear {company} team, I'm a product designer…" aria-label="Text to paste"></textarea>
+        <div class="row"><button class="solid" type="submit" id="snipBtn">Add snippet</button><button class="ghost" type="button" id="snipCancel" hidden>Cancel</button></div>
+      </form>
+      <p class="error" id="snipErr" role="alert"></p>
+      <ul class="snips" id="snips"></ul>
+    </section>
   </main>
 
   <footer>
-    <span>Closing this keeps Parrot running. <span id="ver"></span></span>
-    <button class="link" id="quitBtn">Quit Parrot</button>
+    <span>Closing keeps Parrot running. <span id="ver"></span></span>
+    <span class="foot-links"><button class="link" id="checkBtn">Check for updates</button><button class="link" id="quitBtn">Quit Parrot</button></span>
   </footer>
 
 <script src="lottie_light.min.js"></script>
@@ -462,6 +508,82 @@
   });
 
 
+  // ---------- Snippets ----------
+  function withBlanks(el, text) {
+    el.textContent = "";
+    text.split(/(\{[^}]+\})/).forEach(part => {
+      if (/^\{[^}]+\}$/.test(part)) { const b = document.createElement("span"); b.className = "blank"; b.textContent = part.slice(1, -1); el.append(b); }
+      else if (part) el.append(part);
+    });
+  }
+  function snipReset() {
+    $("snipSay").value = ""; $("snipText").value = "";
+    delete $("snipForm").dataset.replace; $("snipBtn").textContent = "Add snippet"; $("snipCancel").hidden = true;
+  }
+  function renderSnips(list) {
+    const ul = $("snips");
+    ul.innerHTML = "";
+    if (!list.length) {
+      const li = document.createElement("li");
+      li.className = "empty"; li.style.border = "0"; li.style.animation = "none";
+      li.textContent = "No snippets yet. Good ones: a cover letter, your intro, an email sign-off, a link you share a lot.";
+      ul.append(li);
+      return;
+    }
+    for (const sn of list) {
+      const li = document.createElement("li");
+      const text = document.createElement("div"); text.className = "text";
+      const say = document.createElement("span"); say.className = "phrase"; withBlanks(say, sn.trigger);
+      const paste = document.createElement("span"); paste.className = "paste"; paste.textContent = sn.text.replace(/\s+/g, " ");
+      text.append(say, paste);
+      const edit = document.createElement("button"); edit.className = "act"; edit.textContent = "Edit";
+      edit.onclick = () => {
+        $("snipSay").value = sn.trigger; $("snipText").value = sn.text;
+        $("snipForm").dataset.replace = sn.trigger; $("snipBtn").textContent = "Save snippet"; $("snipCancel").hidden = false;
+        $("snipSay").focus();
+      };
+      const del = document.createElement("button"); del.className = "act"; del.textContent = "Remove";
+      del.setAttribute("aria-label", "Remove snippet " + sn.trigger);
+      del.onclick = async () => renderSnips(await call("remove_snippet", { trigger: sn.trigger }));
+      li.append(text, edit, del);
+      ul.append(li);
+    }
+  }
+  $("snipForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("snipErr").textContent = "";
+    try {
+      renderSnips(await call("save_snippet", { trigger: $("snipSay").value, text: $("snipText").value, replace: $("snipForm").dataset.replace || null }));
+      snipReset();
+    } catch (err) { $("snipErr").textContent = err; }
+  });
+  $("snipCancel").onclick = () => { snipReset(); $("snipErr").textContent = ""; };
+
+  // ---------- Updates ----------
+  function showUpdate(u) {
+    if (!u) { $("update").hidden = true; return; }
+    $("upTitle").textContent = `Parrot ${u.version} is ready`;
+    $("upNote").textContent = "Takes a few seconds. Parrot restarts on its own.";
+    $("upBtn").disabled = false; $("upBtn").textContent = "Update and restart";
+    $("upBar").hidden = true;
+    $("update").hidden = false;
+  }
+  $("upBtn").onclick = async () => {
+    $("upBtn").disabled = true; $("upBtn").textContent = "Updating…";
+    $("upNote").textContent = "Downloading…"; $("upBar").hidden = false;
+    try { await call("install_update"); }
+    catch (err) { $("upNote").textContent = String(err); $("upBtn").disabled = false; $("upBtn").textContent = "Try again"; }
+  };
+  $("checkBtn").onclick = async () => {
+    const b = $("checkBtn"); b.textContent = "Checking…";
+    try {
+      const u = await call("check_for_update");
+      showUpdate(u);
+      b.textContent = u ? "Update found" : "You're up to date";
+    } catch (err) { b.textContent = "Couldn't check. Are you online?"; }
+    setTimeout(() => { b.textContent = "Check for updates"; }, 4000);
+  };
+
   // ---------- First-run walkthrough ----------
   const OB = { step: 0, ready: false, tried: false, shown: false };
   const NEXT_LABEL = ["Get started", "Continue", "Next", "Next", "Start using Parrot"];
@@ -560,12 +682,19 @@
     renderKeys("talk", s.talk_pretty);
     renderKeys("switch", s.switch_pretty);
     renderPill(s.pill_moved);
+    renderSnips(s.snippets || []);
+    showUpdate(await call("pending_update"));
     if (!s.onboarded && !OB.shown) obStart(s);
   }
   if (T) {
     T.event.listen("settings-opened", () => { if (!capturing) load(); });
     T.event.listen("parrot-status", (e) => setStatus(e.payload));
     T.event.listen("parrot-language", (e) => setLanguage(e.payload));
+    T.event.listen("parrot-update", (e) => showUpdate(e.payload));
+    T.event.listen("parrot-update-progress", (e) => {
+      $("upBar").firstElementChild.style.width = e.payload + "%";
+      $("upNote").textContent = e.payload >= 100 ? "Installing…" : `Downloading… ${e.payload}%`;
+    });
     T.event.listen("parrot", (e) => {
       const k = e.payload.kind;
       if (OB.shown) {
@@ -595,7 +724,10 @@
       words: [ { word: "Rive", heard_as: ["Rife", "Drive"] }, { word: "Tokenly", heard_as: ["token lee"] }, { word: "Singhal", heard_as: [] } ],
       talk_pretty: "Ctrl + `", switch_pretty: "Ctrl + Shift + `", onboarded: !/onboard/.test(location.hash), ready: !/download/.test(location.hash) };
     const s = window._s;
+    s.snippets = s.snippets || [ { trigger: "design cover letter for {company}", text: "Dear {company} team,\nI'm Dev, a product designer who…" }, { trigger: "my portfolio link", text: "https://dev-singhal.github.io/Dev-Singhal-portfolio/" } ];
     if (cmd === "get_settings") return Promise.resolve(s);
+    if (cmd === "pending_update") return Promise.resolve(/update/.test(location.hash) ? { version: "0.8.1", notes: "" } : null);
+    if (cmd === "save_snippet") { s.snippets.unshift({ trigger: args.trigger, text: args.text }); return Promise.resolve(s.snippets); }
     if (cmd === "save_word") { s.words.unshift({ word: args.word, heard_as: args.heardAs }); return Promise.resolve(s.words); }
     if (cmd === "remove_word") { s.words = s.words.filter(w => w.word !== args.word); return Promise.resolve(s.words); }
     return Promise.resolve(null);

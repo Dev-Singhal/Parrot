@@ -8,9 +8,11 @@ mod log;
 mod model;
 mod paste;
 mod settings;
+mod snippets;
 mod spell;
 mod transcribe;
 mod translit;
+mod updates;
 mod words;
 
 use serde::{Deserialize, Serialize};
@@ -117,6 +119,9 @@ pub struct Settings {
     /// Set once the first-run walkthrough is finished or skipped.
     #[serde(default)]
     pub onboarded: bool,
+    /// Say a phrase, paste saved text.
+    #[serde(default)]
+    pub snippets: Vec<snippets::Snippet>,
 }
 
 impl Default for Settings {
@@ -129,6 +134,7 @@ impl Default for Settings {
             words: Vec::new(),
             pill_xy: None,
             onboarded: false,
+            snippets: Vec::new(),
         }
     }
 }
@@ -254,11 +260,15 @@ fn on_release(app: &AppHandle) {
             return finish(&app);
         }
         emit(&app, UiEvent::Thinking);
-        let (lang, library) = {
+        let (lang, library, snips) = {
             let s = state.settings.lock().unwrap();
-            (s.output, s.words.clone())
+            (s.output, s.words.clone(), s.snippets.clone())
         };
-        let hint = words::prompt_hint(&library);
+        let mut hint = words::prompt_hint(&library);
+        let snip_words = snippets::prompt_words(&snips);
+        if !snip_words.is_empty() {
+            hint = format!("{hint} {snip_words}.").trim().to_string();
+        }
         let t0 = Instant::now();
         let result = {
             let mut guard = state.engine.lock().unwrap();
@@ -272,6 +282,11 @@ fn on_release(app: &AppHandle) {
         let result = result.map(|(text, device)| {
             if text.is_empty() {
                 return (text, device);
+            }
+            // A dictation that is just a snippet phrase pastes the saved text instead.
+            if let Some((trigger, filled)) = snippets::find(&words::apply(&text, &library), &snips) {
+                plog!("Snippet {trigger:?} ← {text:?}");
+                return (filled, device);
             }
             let settings = state.settings.lock().unwrap().clone();
             let mut text = text;
@@ -560,6 +575,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn main() {
     tauri::Builder::default()
         // Opening Parrot again (Start menu / desktop shortcut) just shows the widget.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             settings::open_window(app);
         }))
@@ -619,6 +636,11 @@ fn main() {
             settings::set_language,
             settings::set_cleanup,
             settings::finish_onboarding,
+            settings::save_snippet,
+            settings::remove_snippet,
+            updates::check_for_update,
+            updates::pending_update,
+            updates::install_update,
             settings::quit_parrot
         ])
         .setup(|app| {
@@ -655,6 +677,7 @@ fn main() {
             settings::place_pill(&handle);
             // Launching Parrot opens its widget.
             settings::open_window(&handle);
+            updates::start_background_checks(handle.clone());
             boot_engine(handle);
             Ok(())
         })

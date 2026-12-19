@@ -171,6 +171,7 @@ pub struct SettingsView {
     onboarded: bool,
     /// The speech model is loaded and dictation works.
     ready: bool,
+    snippets: Vec<crate::snippets::Snippet>,
 }
 
 #[tauri::command]
@@ -197,6 +198,7 @@ pub fn get_settings(state: State<'_, AppState>) -> SettingsView {
         status,
         onboarded: s.onboarded,
         ready: *state.phase.lock().unwrap() == crate::Phase::Ready,
+        snippets: s.snippets,
     }
 }
 
@@ -330,4 +332,55 @@ pub fn finish_onboarding(app: AppHandle, state: State<'_, AppState>) {
     let mut s = state.settings.lock().unwrap();
     s.onboarded = true;
     crate::save_settings(&app, &s);
+}
+
+/// Adds a snippet, or replaces the one whose phrase was `replace`.
+#[tauri::command]
+pub fn save_snippet(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    trigger: String,
+    text: String,
+    replace: Option<String>,
+) -> Result<Vec<crate::snippets::Snippet>, String> {
+    use crate::snippets;
+    let trigger = trigger.split_whitespace().collect::<Vec<_>>().join(" ");
+    if snippets::word_count(&trigger) < 2 {
+        return Err("Use a phrase of at least two words, so it doesn't fire by accident.".into());
+    }
+    if text.trim().is_empty() {
+        return Err("Add the text Parrot should paste.".into());
+    }
+    let said = snippets::blanks(&trigger);
+    let mut rest = text.as_str();
+    while let Some(i) = rest.find('{') {
+        let after = &rest[i + 1..];
+        let Some(j) = after.find('}') else { break };
+        let name = after[..j].trim().to_lowercase();
+        if !name.is_empty() && !said.contains(&name) {
+            return Err(format!("The text uses {{{name}}}, but the phrase has no {{{name}}} to fill it."));
+        }
+        rest = &after[j + 1..];
+    }
+    let mut s = state.settings.lock().unwrap();
+    let key = |t: &str| t.to_lowercase();
+    let old = replace.as_deref().map(key);
+    if s.snippets.iter().any(|x| key(&x.trigger) == key(&trigger) && Some(key(&x.trigger)) != old) {
+        return Err("You already have a snippet with that phrase.".into());
+    }
+    let entry = snippets::Snippet { trigger, text };
+    match old.and_then(|o| s.snippets.iter().position(|x| key(&x.trigger) == o)) {
+        Some(i) => s.snippets[i] = entry,
+        None => s.snippets.insert(0, entry),
+    }
+    save_settings(&app, &s);
+    Ok(s.snippets.clone())
+}
+
+#[tauri::command]
+pub fn remove_snippet(app: AppHandle, state: State<'_, AppState>, trigger: String) -> Vec<crate::snippets::Snippet> {
+    let mut s = state.settings.lock().unwrap();
+    s.snippets.retain(|x| !x.trigger.eq_ignore_ascii_case(&trigger));
+    save_settings(&app, &s);
+    s.snippets.clone()
 }

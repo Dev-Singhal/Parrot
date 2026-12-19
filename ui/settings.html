@@ -412,6 +412,10 @@
 <script>
   const T = window.__TAURI__;
   const call = (cmd, args) => T ? T.core.invoke(cmd, args) : demo(cmd, args);
+  // Send widget errors to parrot.log.
+  const uiLog = (m) => { try { T && T.core.invoke("ui_log", { message: String(m) }); } catch (_) {} };
+  window.addEventListener("error", (e) => uiLog(`${e.message} (line ${e.lineno})`));
+  window.addEventListener("unhandledrejection", (e) => uiLog(`Unhandled: ${e.reason}`));
   const $ = (id) => document.getElementById(id);
 
   // ---------- Title bar ----------
@@ -641,6 +645,7 @@
 
   // ---------- Updates ----------
   function showUpdate(u) {
+    uiLog("showUpdate " + JSON.stringify(u));
     if (!u) { $("update").hidden = true; return; }
     $("upTitle").textContent = `Parrot ${u.version} is ready`;
     $("upNote").textContent = "Takes a few seconds. Parrot restarts on its own.";

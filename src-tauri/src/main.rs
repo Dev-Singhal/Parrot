@@ -88,6 +88,13 @@ fn current_status(state: tauri::State<'_, AppState>) -> Option<UiEvent> {
     state.last_status.lock().unwrap().clone()
 }
 
+/// Lets the widget write problems into parrot.log, so they can be diagnosed.
+#[tauri::command]
+fn ui_log(message: String) {
+    let m: String = message.chars().take(500).collect();
+    plog!("Widget: {m}");
+}
+
 // ---------- Settings ----------
 
 fn yes() -> bool {
@@ -912,6 +919,7 @@ fn main() {
             settings::finish_onboarding,
             settings::set_light,
             setup_rewrite,
+            ui_log,
             settings::save_snippet,
             settings::remove_snippet,
             updates::check_for_update,

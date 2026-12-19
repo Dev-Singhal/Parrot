@@ -222,13 +222,14 @@ jobs:
         run: |
           mkdir out
           # Use the signed installer when SignPath signed it.
-          if ls dl/Parrot-Windows-installer-signed/*.exe >/dev/null 2>&1; then
-            cp dl/Parrot-Windows-installer-signed/*.exe out/Parrot-Setup.exe; echo "Windows installer: signed"
+          if [ -n "$(find dl/Parrot-Windows-installer-signed -name '*.exe' 2>/dev/null)" ]; then
+            cp "$(find dl/Parrot-Windows-installer-signed -name '*.exe' | head -1)" out/Parrot-Setup.exe; echo "Windows installer: signed"
           else
-            cp dl/Parrot-Windows-installer/*.exe out/Parrot-Setup.exe; echo "Windows installer: not signed"
+            cp "$(find dl/Parrot-Windows-installer -name '*.exe' | head -1)" out/Parrot-Setup.exe; echo "Windows installer: not signed"
           fi
-          cp dl/Parrot-Mac/*.dmg out/Parrot-Mac.dmg
-          cp dl/Parrot-Mac/Parrot-Mac.app.tar.gz out/Parrot-Mac.app.tar.gz
+          # Artifacts keep their folder structure, so look anywhere inside them.
+          cp "$(find dl/Parrot-Mac -name '*.dmg' | head -1)" out/Parrot-Mac.dmg
+          cp "$(find dl/Parrot-Mac -name 'Parrot-Mac.app.tar.gz' | head -1)" out/Parrot-Mac.app.tar.gz
           ls -la out
 
       # Auto-updates: sign the final files with Parrot's update key and publish

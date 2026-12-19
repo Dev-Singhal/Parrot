@@ -398,6 +398,7 @@ pub fn open_window(app: &AppHandle) {
         let _ = w.set_focus();
         let _ = w.emit("settings-opened", ());
     }
+    crate::updates::check_if_stale(app);
 }
 
 /// The first-run walkthrough was finished or skipped.

@@ -17,7 +17,12 @@ static PENDING: Mutex<Option<Update>> = Mutex::new(None);
 static ANNOUNCED: Mutex<Option<String>> = Mutex::new(None);
 
 const FIRST_CHECK: Duration = Duration::from_secs(25);
-const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const EVERY: Duration = Duration::from_secs(2 * 60 * 60);
+/// Opening the widget checks again if the last check is older than this.
+const ON_OPEN_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// When we last checked, so opening the widget doesn't check every time.
+static LAST_CHECK: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
 #[derive(Serialize, Clone)]
 pub struct UpdateInfo {
@@ -40,6 +45,7 @@ fn stop_helpers(app: &AppHandle) {
 }
 
 async fn check_now(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
+    *LAST_CHECK.lock().unwrap() = Some(std::time::Instant::now());
     let handle = app.clone();
     let updater = app
         .updater_builder()
@@ -79,10 +85,30 @@ pub fn start_background_checks(app: AppHandle) {
     });
 }
 
+/// Called when the widget opens: checks in the background unless we checked recently.
+pub fn check_if_stale(app: &AppHandle) {
+    let stale = LAST_CHECK.lock().unwrap().map_or(true, |t| t.elapsed() > ON_OPEN_AFTER);
+    if !stale {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = tauri::async_runtime::block_on(check_now(&app)) {
+            plog!("Update check failed: {e}");
+        }
+    });
+}
+
 /// "Check for updates" in the widget.
 #[tauri::command]
 pub async fn check_for_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
-    check_now(&app).await
+    let r = check_now(&app).await;
+    match &r {
+        Ok(None) => plog!("Update check: up to date"),
+        Err(e) => plog!("Update check failed: {e}"),
+        _ => {}
+    }
+    r
 }
 
 /// An update already found, for the widget to show when it opens.

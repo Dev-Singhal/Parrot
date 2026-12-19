@@ -34,6 +34,9 @@ fn stop_helpers(app: &AppHandle) {
     if let Some(mut c) = app.state::<AppState>().cleaner.lock().unwrap().take() {
         c.stop();
     }
+    if let Some(mut r) = app.state::<AppState>().rewriter.lock().unwrap().take() {
+        r.stop();
+    }
 }
 
 async fn check_now(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {

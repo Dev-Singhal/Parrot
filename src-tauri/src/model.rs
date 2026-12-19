@@ -37,6 +37,26 @@ pub const HINGLISH: ModelSpec = ModelSpec {
     label: "Hinglish speech model",
 };
 
+/// Light mode: Whisper small (English, 8-bit). About a third the size of the default
+/// model and several times faster on a processor, a little less accurate.
+pub const SPEECH_LIGHT: ModelSpec = ModelSpec {
+    file: "ggml-small.en-q8_0.bin",
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q8_0.bin",
+    min_bytes: 230 * 1024 * 1024,
+    approx_bytes: 264_000_000,
+    label: "light speech model",
+};
+
+/// Rewrite by voice: Qwen2.5 1.5B Instruct (Apache-2.0), 4-bit. Downloaded the first
+/// time you use the rewrite shortcut.
+pub const REWRITE: ModelSpec = ModelSpec {
+    file: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    min_bytes: 1000 * 1024 * 1024,
+    approx_bytes: 1_120_000_000,
+    label: "rewrite model",
+};
+
 pub const CLEANUP: ModelSpec = ModelSpec {
     file: "cleanup-1-q8_0.gguf",
     url: "https://huggingface.co/spokenly/cleanup-1-gguf/resolve/main/cleanup-1-q8_0.gguf",

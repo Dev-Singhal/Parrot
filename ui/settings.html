@@ -90,7 +90,8 @@
   button:focus-visible, input:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
   .link { background: none; border: 0; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
   .link:hover { color: var(--text); }
-  .error { color: var(--red); font-size: 12.5px; min-height: 18px; margin-top: 6px; }
+  .error { color: var(--red); font-size: 12.5px; margin-top: 6px; }
+  .error:empty { display: none; }
 
   /* Shortcuts */
   .keyrow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -137,6 +138,24 @@
   footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; }
 
   .foot-links { display: flex; gap: 12px; white-space: nowrap; }
+  /* ---------- Stats ---------- */
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 4px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .stat b { display: block; font: 600 18px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--faint); font-size: 11.5px; }
+  .stat.saved b { color: var(--green); }
+  /* ---------- Light mode + rewrite ---------- */
+  .optrow { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+  .optrow .what { flex: 1; }
+  .optrow .what strong { display: block; font-weight: 600; }
+  .optrow .what span { color: var(--muted); font-size: 12px; }
+  .suggest { margin-top: 8px; font-size: 12px; color: var(--amber); }
+  .suggest[hidden] { display: none; }
+  .examples { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; }
+  .examples span { font-size: 12px; color: var(--muted); padding: 5px 9px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); }
+  .rw-state { display: flex; align-items: center; gap: 10px; }
+  .rw-state .note { flex: 1; font-size: 12.5px; color: var(--muted); }
+
   /* ---------- Update banner ---------- */
   .update { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 12px 14px; border-radius: 14px;
     background: linear-gradient(135deg, rgba(139,224,78,0.12), rgba(54,195,154,0.10)); border: 1px solid rgba(139,224,78,0.35); }
@@ -289,6 +308,11 @@
         <div class="bar" id="upBar" hidden><span></span></div></div>
       <button class="solid" id="upBtn">Update and restart</button>
     </div>
+    <div class="stats" id="stats" aria-label="Your Parrot stats">
+      <div class="stat"><b id="stWords">0</b><span>words dictated</span></div>
+      <div class="stat saved"><b id="stSaved">0 min</b><span>time saved</span></div>
+      <div class="stat"><b id="stCount">0</b><span>dictations</span></div>
+    </div>
     <div class="status">
       <div class="status-line"><span class="led" id="led"></span><span id="statusText">Starting…</span></div>
       <div class="controls">
@@ -308,7 +332,7 @@
     <section aria-labelledby="h-keys">
       <h2 id="h-keys">Shortcuts</h2>
       <div class="keyrow">
-        <div class="what"><strong>Dictate</strong><span>Hold, speak, let go</span></div>
+        <div class="what"><strong>Dictate</strong><span>Hold and talk. Or tap once, talk hands-free, tap again to finish</span></div>
         <div class="keys" id="keys-talk"></div>
         <button class="ghost" data-change="talk">Change</button>
       </div>
@@ -317,7 +341,31 @@
         <div class="keys" id="keys-switch"></div>
         <button class="ghost" data-change="switch">Change</button>
       </div>
+      <div class="keyrow">
+        <div class="what"><strong>Rewrite</strong><span>Select text, hold, say what to change</span></div>
+        <div class="keys" id="keys-rewrite"></div>
+        <button class="ghost" data-change="rewrite">Change</button>
+      </div>
       <p class="error" id="keyErr" role="alert"></p>
+    </section>
+
+    <section aria-labelledby="h-rewrite">
+      <h2 id="h-rewrite">Rewrite by voice</h2>
+      <p class="hint">Select text in any app, hold <span class="inline-keys" data-keys="rewrite"></span> and say what to change. With nothing selected, say what to write.</p>
+      <div class="examples"><span>“make this more formal”</span><span>“shorter”</span><span>“fix the grammar”</span><span>“translate to Hinglish”</span><span>“reply saying I'll send it tomorrow”</span></div>
+      <div class="rw-state">
+        <span class="note" id="rwNote">Uses its own AI model, a one-time 1.1 GB download. Runs on this computer.</span>
+        <button class="solid" id="rwBtn">Set up rewrite</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-speed">
+      <h2 id="h-speed">Speed</h2>
+      <div class="optrow">
+        <div class="what"><strong>Light mode</strong><span>A smaller English model for computers without a graphics card. Faster, a little less accurate. Hinglish isn't affected.</span></div>
+        <label class="toggle"><input type="checkbox" id="light" aria-label="Light mode" /><span class="switch"></span></label>
+      </div>
+      <p class="suggest" id="lightTip" hidden>Parrot is running on your processor. Light mode will make dictation noticeably faster.</p>
     </section>
 
     <section aria-labelledby="h-pill">
@@ -436,7 +484,7 @@
     }
     capturing = null;
     try {
-      renderKeys(which, await call("set_hotkey", { which, accel: [...mods, e.code].join("+") }));
+      { const p = await call("set_hotkey", { which, accel: [...mods, e.code].join("+") }); renderKeys(which, p); obKeys(which, p); }
     } catch (err) {
       $("keyErr").textContent = err;
       await load();
@@ -507,6 +555,38 @@
     } catch (err) { $("wordErr").textContent = err; }
   });
 
+
+  // ---------- Stats ----------
+  function renderStats(st) {
+    if (!st) return;
+    const n = (x) => x.toLocaleString("en-IN");
+    $("stWords").textContent = n(st.words);
+    $("stCount").textContent = n(st.dictations);
+    const m = st.saved_minutes;
+    $("stSaved").textContent = m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  }
+
+  // ---------- Light mode ----------
+  $("light").addEventListener("change", (e) => {
+    call("set_light", { on: e.target.checked });
+    $("lightTip").hidden = true;
+  });
+
+  // ---------- Rewrite ----------
+  function renderRewrite(state) {
+    const btn = $("rwBtn"), note = $("rwNote");
+    if (state === "ready") {
+      btn.hidden = true;
+      note.innerHTML = '<span class="led on" style="display:inline-block;vertical-align:1px;margin-right:6px"></span>Ready. Select some text and try it.';
+    } else if (state === "starting") {
+      btn.hidden = false; btn.disabled = true; btn.textContent = "Setting up…";
+      note.textContent = "Downloading and starting the rewrite model. You can keep using Parrot.";
+    } else {
+      btn.hidden = false; btn.disabled = false; btn.textContent = "Set up rewrite";
+      note.textContent = "Uses its own AI model, a one-time 1.1 GB download. Runs on this computer.";
+    }
+  }
+  $("rwBtn").onclick = () => { renderRewrite("starting"); call("setup_rewrite"); };
 
   // ---------- Snippets ----------
   function withBlanks(el, text) {
@@ -681,6 +761,12 @@
     renderWords(s.words);
     renderKeys("talk", s.talk_pretty);
     renderKeys("switch", s.switch_pretty);
+    renderKeys("rewrite", s.rewrite_pretty);
+    obKeys("rewrite", s.rewrite_pretty);
+    renderStats(s.stats);
+    $("light").checked = !!s.light;
+    $("lightTip").hidden = !(s.on_cpu && !s.light);
+    renderRewrite(s.rewrite);
     renderPill(s.pill_moved);
     renderSnips(s.snippets || []);
     showUpdate(await call("pending_update"));
@@ -691,6 +777,8 @@
     T.event.listen("parrot-status", (e) => setStatus(e.payload));
     T.event.listen("parrot-language", (e) => setLanguage(e.payload));
     T.event.listen("parrot-update", (e) => showUpdate(e.payload));
+    T.event.listen("parrot-stats", (e) => renderStats(e.payload));
+    T.event.listen("parrot-rewrite", (e) => renderRewrite(e.payload));
     T.event.listen("parrot-update-progress", (e) => {
       $("upBar").firstElementChild.style.width = e.payload + "%";
       $("upNote").textContent = e.payload >= 100 ? "Installing…" : `Downloading… ${e.payload}%`;
@@ -725,6 +813,7 @@
       talk_pretty: "Ctrl + `", switch_pretty: "Ctrl + Shift + `", onboarded: !/onboard/.test(location.hash), ready: !/download/.test(location.hash) };
     const s = window._s;
     s.snippets = s.snippets || [ { trigger: "design cover letter for {company}", text: "Dear {company} team,\nI'm Dev, a product designer who…" }, { trigger: "my portfolio link", text: "https://dev-singhal.github.io/Dev-Singhal-portfolio/" } ];
+    Object.assign(s, { rewrite_pretty: "Ctrl + Alt + `", light: false, on_cpu: /cpu/.test(location.hash), stats: { words: 12480, dictations: 563, saved_minutes: 214 }, rewrite: /rwready/.test(location.hash) ? "ready" : "off" });
     if (cmd === "get_settings") return Promise.resolve(s);
     if (cmd === "pending_update") return Promise.resolve(/update/.test(location.hash) ? { version: "0.8.1", notes: "" } : null);
     if (cmd === "save_snippet") { s.snippets.unshift({ trigger: args.trigger, text: args.text }); return Promise.resolve(s.snippets); }

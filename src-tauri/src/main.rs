@@ -7,6 +7,7 @@ mod format;
 mod log;
 mod model;
 mod paste;
+mod rewrite;
 mod settings;
 mod snippets;
 mod spell;
@@ -57,10 +58,12 @@ pub enum UiEvent {
     /// Model loading into memory.
     Loading,
     Ready { device: String },
-    /// `mode` is "EN" or "HI", shown as a small tag on the pill.
-    Listening { mode: String },
+    /// `mode` is "EN", "HI" or "EDIT", shown as a small tag on the pill.
+    /// `locked`: hands-free recording (tap the shortcut again to finish).
+    Listening { mode: String, locked: bool },
     Level { value: f32 },
-    Thinking,
+    /// `label` like "Writing…" or "Rewriting…".
+    Thinking { label: String },
     Done { text: String, device: Device, ms: u128 },
     Nothing,
     Error { message: String },
@@ -97,6 +100,32 @@ fn default_talk() -> String {
 fn default_switch() -> String {
     settings::DEFAULT_SWITCH.into()
 }
+fn default_rewrite() -> String {
+    settings::DEFAULT_REWRITE.into()
+}
+
+/// Running totals shown in the widget. Counted on this computer only.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Stats {
+    pub words: u64,
+    pub dictations: u64,
+    /// Seconds spent speaking.
+    pub speaking_secs: f64,
+}
+
+impl Stats {
+    /// Typing speed used for "time saved" (a typical typing speed).
+    pub const TYPING_WPM: f64 = 40.0;
+    pub fn add(&mut self, words: usize, spoke_secs: f64) {
+        self.words += words as u64;
+        self.dictations += 1;
+        self.speaking_secs += spoke_secs;
+    }
+    /// Time it would take to type these words, minus the time spent speaking them.
+    pub fn saved_secs(&self) -> f64 {
+        (self.words as f64 / Self::TYPING_WPM * 60.0 - self.speaking_secs).max(0.0)
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -122,6 +151,14 @@ pub struct Settings {
     /// Say a phrase, paste saved text.
     #[serde(default)]
     pub snippets: Vec<snippets::Snippet>,
+    /// Hold to rewrite the selected text by voice, e.g. "Ctrl+Alt+Backquote".
+    #[serde(default = "default_rewrite")]
+    pub rewrite_hotkey: String,
+    /// Light mode: a smaller, faster English speech model for computers without a GPU.
+    #[serde(default)]
+    pub light: bool,
+    #[serde(default)]
+    pub stats: Stats,
 }
 
 impl Default for Settings {
@@ -135,6 +172,9 @@ impl Default for Settings {
             pill_xy: None,
             onboarded: false,
             snippets: Vec::new(),
+            rewrite_hotkey: default_rewrite(),
+            light: false,
+            stats: Stats::default(),
         }
     }
 }
@@ -162,6 +202,12 @@ pub fn save_settings(app: &AppHandle, s: &Settings) {
 // ---------- App state ----------
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Dictate,
+    Rewrite,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Phase {
     Starting,
     Ready,
@@ -171,8 +217,21 @@ enum Phase {
 
 pub struct AppState {
     phase: Mutex<Phase>,
-    /// (hold-to-talk, switch-language) as currently registered.
-    hotkeys: Mutex<(Shortcut, Shortcut)>,
+    /// (hold-to-talk, switch-language, rewrite) as currently registered.
+    hotkeys: Mutex<(Shortcut, Shortcut, Shortcut)>,
+    /// What the current recording is for.
+    kind: Mutex<Kind>,
+    /// Hands-free: a quick tap started a recording that runs until the next tap.
+    locked: Mutex<bool>,
+    /// The tap that ends a hands-free recording also sends a "released"; skip it.
+    ignore_release: Mutex<bool>,
+    /// Counts recordings, so a timer can tell if it's still the same one.
+    session: Mutex<u64>,
+    rewriter: Mutex<Option<rewrite::Rewrite>>,
+    /// The rewrite model is downloading or starting.
+    rewriter_starting: Mutex<bool>,
+    /// The GPU the speech model runs on (the local AI models use the same one).
+    gpu_name: Mutex<Option<String>>,
     hint_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     /// True while the pill can be dragged around (from the widget).
     moving_pill: Mutex<bool>,
@@ -188,6 +247,8 @@ pub struct AppState {
     cleaner: Mutex<Option<cleanup::Cleanup>>,
     /// Which speech model is currently loaded.
     loaded_lang: Mutex<Option<OutputLanguage>>,
+    /// Whether the loaded English model is the light one.
+    loaded_light: Mutex<bool>,
 }
 
 fn set_status(app: &AppHandle, text: &str) {
@@ -199,19 +260,40 @@ fn set_status(app: &AppHandle, text: &str) {
 
 // ---------- Hotkey flow ----------
 
-fn on_press(app: &AppHandle) {
+/// A press shorter than this starts hands-free recording instead of hold-to-talk.
+const TAP: Duration = Duration::from_millis(350);
+/// Hands-free recordings stop on their own after this long.
+const HANDS_FREE_LIMIT: Duration = Duration::from_secs(5 * 60);
+
+fn mode_tag(app: &AppHandle, kind: Kind) -> String {
+    match kind {
+        Kind::Rewrite => "EDIT".into(),
+        Kind::Dictate => match app.state::<AppState>().settings.lock().unwrap().output {
+            OutputLanguage::English => "EN".into(),
+            OutputLanguage::Hinglish => "HI".into(),
+        },
+    }
+}
+
+fn on_press(app: &AppHandle, kind: Kind) {
     let state = app.state::<AppState>();
     let mut phase = state.phase.lock().unwrap();
     match *phase {
         Phase::Ready => {
             *phase = Phase::Recording;
+            *state.kind.lock().unwrap() = kind;
+            *state.locked.lock().unwrap() = false;
+            *state.session.lock().unwrap() += 1;
             *state.started_at.lock().unwrap() = Some(Instant::now());
             state.recorder.start();
-            let mode = match state.settings.lock().unwrap().output {
-                OutputLanguage::English => "EN",
-                OutputLanguage::Hinglish => "HI",
-            };
-            emit(app, UiEvent::Listening { mode: mode.into() });
+            emit(app, UiEvent::Listening { mode: mode_tag(app, kind), locked: false });
+        }
+        // Second tap of a hands-free recording: finish it now.
+        Phase::Recording if *state.locked.lock().unwrap() => {
+            *state.locked.lock().unwrap() = false;
+            *state.ignore_release.lock().unwrap() = true;
+            drop(phase);
+            stop_and_process(app);
         }
         Phase::Starting => emit(
             app,
@@ -224,6 +306,41 @@ fn on_press(app: &AppHandle) {
 
 fn on_release(app: &AppHandle) {
     let state = app.state::<AppState>();
+    if std::mem::take(&mut *state.ignore_release.lock().unwrap()) {
+        return;
+    }
+    if *state.phase.lock().unwrap() != Phase::Recording || *state.locked.lock().unwrap() {
+        return;
+    }
+    let held = state.started_at.lock().unwrap().map(|t| t.elapsed()).unwrap_or_default();
+    if held < TAP {
+        // A quick tap: keep recording hands-free until the next tap.
+        *state.locked.lock().unwrap() = true;
+        let kind = *state.kind.lock().unwrap();
+        emit(app, UiEvent::Listening { mode: mode_tag(app, kind), locked: true });
+        plog!("Hands-free recording started");
+        let session = *state.session.lock().unwrap();
+        let app = app.clone();
+        thread::spawn(move || {
+            thread::sleep(HANDS_FREE_LIMIT);
+            let state = app.state::<AppState>();
+            let still = *state.session.lock().unwrap() == session
+                && *state.locked.lock().unwrap()
+                && *state.phase.lock().unwrap() == Phase::Recording;
+            if still {
+                plog!("Hands-free recording hit the time limit");
+                *state.locked.lock().unwrap() = false;
+                stop_and_process(&app);
+            }
+        });
+        return;
+    }
+    stop_and_process(app);
+}
+
+/// Stops recording and turns it into text (or a rewrite), then pastes it.
+fn stop_and_process(app: &AppHandle) {
+    let state = app.state::<AppState>();
     {
         let mut phase = state.phase.lock().unwrap();
         if *phase != Phase::Recording {
@@ -231,6 +348,7 @@ fn on_release(app: &AppHandle) {
         }
         *phase = Phase::Processing;
     }
+    let kind = *state.kind.lock().unwrap();
     let held = state
         .started_at
         .lock()
@@ -259,7 +377,12 @@ fn on_release(app: &AppHandle) {
             emit(&app, UiEvent::Nothing);
             return finish(&app);
         }
-        emit(&app, UiEvent::Thinking);
+        let spoke_secs = samples.len() as f64 / audio::TARGET_RATE as f64;
+        if kind == Kind::Rewrite {
+            run_rewrite(&app, &samples, spoke_secs);
+            return finish(&app);
+        }
+        emit(&app, UiEvent::Thinking { label: "Writing…".into() });
         let (lang, library, snips) = {
             let s = state.settings.lock().unwrap();
             (s.output, s.words.clone(), s.snippets.clone())
@@ -316,7 +439,10 @@ fn on_release(app: &AppHandle) {
                 // Trailing space so the next dictation doesn't glue onto this one.
                 let to_paste = format!("{text} ");
                 match paste::paste(&to_paste) {
-                    Ok(()) => emit(&app, UiEvent::Done { text, device, ms }),
+                    Ok(()) => {
+                        add_stats(&app, &text, spoke_secs);
+                        emit(&app, UiEvent::Done { text, device, ms });
+                    }
                     Err(e) => emit(&app, UiEvent::Error { message: e }),
                 }
             }
@@ -324,6 +450,147 @@ fn on_release(app: &AppHandle) {
         }
         finish(&app);
     });
+}
+
+/// Adds a finished dictation to the totals and tells the widget.
+fn add_stats(app: &AppHandle, text: &str, spoke_secs: f64) {
+    let state = app.state::<AppState>();
+    let stats = {
+        let mut s = state.settings.lock().unwrap();
+        s.stats.add(text.split_whitespace().count(), spoke_secs);
+        save_settings(app, &s);
+        s.stats.clone()
+    };
+    let _ = app.emit_to("settings", "parrot-stats", settings::stats_view(&stats));
+}
+
+/// The rewrite shortcut: the recording is an instruction for the selected text.
+fn run_rewrite(app: &AppHandle, samples: &[f32], spoke_secs: f64) {
+    let state = app.state::<AppState>();
+    if state.rewriter.lock().unwrap().is_none() {
+        start_rewriter(app.clone());
+        emit(app, UiEvent::Error {
+            message: "Rewrite is setting up (one-time 1.1 GB download). Try again in a few minutes.".into(),
+        });
+        return;
+    }
+    emit(app, UiEvent::Thinking { label: "Listening to your instruction…".into() });
+    let t0 = Instant::now();
+    let instruction = {
+        let mut guard = state.engine.lock().unwrap();
+        match guard.as_mut() {
+            Some(engine) => engine.transcribe(samples, state.settings.lock().unwrap().output, ""),
+            None => Err("Speech model isn't loaded yet".into()),
+        }
+    };
+    let (instruction, device) = match instruction {
+        Ok((t, d)) if !t.trim().is_empty() => (t, d),
+        Ok(_) => return emit(app, UiEvent::Nothing),
+        Err(e) => return emit(app, UiEvent::Error { message: e }),
+    };
+    // Copy the selection only now: the shortcut's keys are released by this point,
+    // so Ctrl+C isn't mixed up with them.
+    let selection = match paste::copy_selection() {
+        Ok(s) => s,
+        Err(e) => return emit(app, UiEvent::Error { message: e }),
+    };
+    plog!("Rewrite instruction {instruction:?}, selection: {} chars", selection.as_deref().map_or(0, |s| s.chars().count()));
+    emit(app, UiEvent::Thinking {
+        label: if selection.is_some() { "Rewriting…".into() } else { "Writing…".into() },
+    });
+    let result = match state.rewriter.lock().unwrap().as_ref() {
+        Some(r) => r.run(&instruction, selection.as_deref()),
+        None => Err("Rewrite isn't ready yet".into()),
+    };
+    match result {
+        Ok(text) => {
+            // Pasting over a selection replaces it.
+            let to_paste = if selection.is_some() { text.clone() } else { format!("{text} ") };
+            match paste::paste(&to_paste) {
+                Ok(()) => {
+                    add_stats(app, &text, spoke_secs);
+                    emit(app, UiEvent::Done { text, device, ms: t0.elapsed().as_millis() });
+                }
+                Err(e) => emit(app, UiEvent::Error { message: e }),
+            }
+        }
+        Err(e) => emit(app, UiEvent::Error { message: e }),
+    }
+}
+
+/// "Set up rewrite" in the widget.
+#[tauri::command]
+fn setup_rewrite(app: AppHandle) {
+    start_rewriter(app);
+}
+
+/// Downloads (first time) and starts the rewrite model in the background.
+fn start_rewriter(app: AppHandle) {
+    {
+        let state = app.state::<AppState>();
+        let mut starting = state.rewriter_starting.lock().unwrap();
+        if *starting {
+            return;
+        }
+        *starting = true;
+    }
+    let _ = app.emit_to("settings", "parrot-rewrite", "starting");
+    thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let done = |app: &AppHandle| {
+            *app.state::<AppState>().rewriter_starting.lock().unwrap() = false;
+            let ready = app.state::<AppState>().rewriter.lock().unwrap().is_some();
+            let _ = app.emit_to("settings", "parrot-rewrite", if ready { "ready" } else { "off" });
+        };
+        let Ok(data_dir) = app.path().app_local_data_dir() else { return done(&app) };
+        let path = model::path(&data_dir, &model::REWRITE);
+        if !model::is_ready(&path, &model::REWRITE) {
+            if let Err(e) = download_with_progress(&app, &path, &model::REWRITE, "Downloading rewrite model") {
+                plog!("Rewrite model download failed: {e}");
+                emit(&app, UiEvent::Error { message: "Couldn't download the rewrite model. Check your internet and try again.".into() });
+                return done(&app);
+            }
+        }
+        let server = llama_server_path(&app);
+        let gpu = state.gpu_name.lock().unwrap().clone();
+        match rewrite::Rewrite::start(&server, &path, gpu.as_deref()) {
+            Ok(r) => {
+                plog!("Rewrite ready on {}", r.device);
+                *state.rewriter.lock().unwrap() = Some(r);
+                let label = settings::pretty(&state.settings.lock().unwrap().rewrite_hotkey);
+                set_status_ready(&app);
+                emit(&app, UiEvent::Info { message: format!("Rewrite ready: select text, hold {label}") });
+            }
+            Err(e) => {
+                plog!("Rewrite unavailable: {e}");
+                emit(&app, UiEvent::Error { message: "Rewrite couldn't start. See the log for details.".into() });
+            }
+        }
+        done(&app);
+    });
+}
+
+fn llama_server_path(app: &AppHandle) -> PathBuf {
+    app.path()
+        .resource_dir()
+        .map(|d| d.join("llm").join(if cfg!(windows) { "llama-server.exe" } else { "llama-server" }))
+        .unwrap_or_default()
+}
+
+/// Puts the "ready" status back after a download message replaced it.
+fn set_status_ready(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let lang = *state.loaded_lang.lock().unwrap();
+    let light = *state.loaded_light.lock().unwrap();
+    if let Some(lang) = lang {
+        let which = match lang {
+            OutputLanguage::English if light => "English (light)",
+            OutputLanguage::English => "English",
+            OutputLanguage::Hinglish => "Hinglish",
+        };
+        let device = state.engine.lock().unwrap().as_ref().and_then(|e| e.gpu_label()).unwrap_or_else(|| "CPU".into());
+        set_status(app, &format!("{which} · ready on {device} — hold {}", talk_label(app)));
+    }
 }
 
 // ---------- Startup: download + load the model ----------
@@ -345,6 +612,7 @@ fn boot_engine(app: AppHandle) {
             Ok(full) => full,
             Err(()) => return,
         };
+        *app.state::<AppState>().gpu_name.lock().unwrap() = gpu_name.clone();
 
         // 2) AI cleanup model (Parrot already works while this sets up).
         let cpath = model::path(&data_dir, &model::CLEANUP);
@@ -354,11 +622,7 @@ fn boot_engine(app: AppHandle) {
                 return;
             }
         }
-        let server = app
-            .path()
-            .resource_dir()
-            .map(|d| d.join("llm").join(if cfg!(windows) { "llama-server.exe" } else { "llama-server" }))
-            .unwrap_or_default();
+        let server = llama_server_path(&app);
         match cleanup::Cleanup::start(&server, &cpath, gpu_name.as_deref()) {
             Ok(c) => {
                 plog!("AI cleanup ready on {}", c.device);
@@ -368,6 +632,11 @@ fn boot_engine(app: AppHandle) {
                 }
             }
             Err(e) => plog!("AI cleanup unavailable: {e}"),
+        }
+
+        // 3) Rewrite model, if it was downloaded before (first use downloads it).
+        if model::is_ready(&model::path(&data_dir, &model::REWRITE), &model::REWRITE) {
+            start_rewriter(app.clone());
         }
     });
 }
@@ -385,7 +654,9 @@ fn load_speech(app: &AppHandle, lang: OutputLanguage) -> Result<Option<String>, 
         fail("No data folder".into());
         return Err(());
     };
+    let light = state.settings.lock().unwrap().light;
     let (spec, first_label) = match lang {
+        OutputLanguage::English if light => (&model::SPEECH_LIGHT, "Downloading light model"),
         OutputLanguage::English => (&model::SPEECH, "Setting up Parrot"),
         OutputLanguage::Hinglish => (&model::HINGLISH, "Downloading Hinglish model"),
     };
@@ -406,8 +677,10 @@ fn load_speech(app: &AppHandle, lang: OutputLanguage) -> Result<Option<String>, 
             let full = engine.gpu_full_name();
             *state.engine.lock().unwrap() = Some(engine);
             *state.loaded_lang.lock().unwrap() = Some(lang);
+            *state.loaded_light.lock().unwrap() = light && lang == OutputLanguage::English;
             *state.phase.lock().unwrap() = Phase::Ready;
             let which = match lang {
+                OutputLanguage::English if light => "English (light)",
                 OutputLanguage::English => "English",
                 OutputLanguage::Hinglish => "Hinglish",
             };
@@ -583,7 +856,7 @@ fn main() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
-                    let (talk, switch) = *app.state::<AppState>().hotkeys.lock().unwrap();
+                    let (talk, switch, rewrite) = *app.state::<AppState>().hotkeys.lock().unwrap();
                     if shortcut == &switch {
                         if event.state == ShortcutState::Pressed {
                             let next = match app.state::<AppState>().settings.lock().unwrap().output {
@@ -592,9 +865,10 @@ fn main() {
                             };
                             set_output(app, next);
                         }
-                    } else if shortcut == &talk {
+                    } else if shortcut == &talk || shortcut == &rewrite {
+                        let kind = if shortcut == &rewrite { Kind::Rewrite } else { Kind::Dictate };
                         match event.state {
-                            ShortcutState::Pressed => on_press(app),
+                            ShortcutState::Pressed => on_press(app, kind),
                             ShortcutState::Released => on_release(app),
                         }
                     }
@@ -636,6 +910,8 @@ fn main() {
             settings::set_language,
             settings::set_cleanup,
             settings::finish_onboarding,
+            settings::set_light,
+            setup_rewrite,
             settings::save_snippet,
             settings::remove_snippet,
             updates::check_for_update,
@@ -657,7 +933,16 @@ fn main() {
                 hotkeys: Mutex::new((
                     settings::parse(settings::DEFAULT_TALK).unwrap(),
                     settings::parse(settings::DEFAULT_SWITCH).unwrap(),
+                    settings::parse(settings::DEFAULT_REWRITE).unwrap(),
                 )),
+                kind: Mutex::new(Kind::Dictate),
+                locked: Mutex::new(false),
+                ignore_release: Mutex::new(false),
+                session: Mutex::new(0),
+                rewriter: Mutex::new(None),
+                rewriter_starting: Mutex::new(false),
+                gpu_name: Mutex::new(None),
+                loaded_light: Mutex::new(false),
                 hint_item: Mutex::new(None),
                 moving_pill: Mutex::new(false),
                 started_at: Mutex::new(None),
@@ -686,6 +971,9 @@ fn main() {
         .run(|app, event| {
             // Shut the background cleanup engine down with Parrot.
             if let RunEvent::Exit = event {
+                if let Some(mut r) = app.state::<AppState>().rewriter.lock().unwrap().take() {
+                    r.stop();
+                }
                 if let Some(mut c) = app.state::<AppState>().cleaner.lock().unwrap().take() {
                     c.stop();
                 }

@@ -104,6 +104,13 @@
     color: rgba(238,243,238,0.75); background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
   }
   .mode.hi { color: #ffcf8a; background: rgba(255,170,60,0.10); border-color: rgba(255,170,60,0.35); }
+  .mode.edit { color: #7fe3c3; background: rgba(54,195,154,0.10); border-color: rgba(54,195,154,0.4); }
+  /* Hands-free: "tap to finish" + timer. */
+  .free { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .free[hidden], .think[hidden] { display: none; }
+  .free i { width: 6px; height: 6px; border-radius: 50%; background: #ff6b5a; animation: blinkdot 1.2s ease-in-out infinite; }
+  @keyframes blinkdot { 50% { opacity: 0.3; } }
+  .think { font-size: 12px; color: var(--muted); }
 
   .bar { width: 96px; flex: none; height: 4px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
   #msg { max-width: calc(100vw - 56px); overflow: hidden; text-overflow: ellipsis; }
@@ -118,6 +125,8 @@
       <div id="parrot" class="parrot"></div>
       <canvas id="wave"></canvas>
       <span id="modeTag" class="mode">EN</span>
+      <span id="free" class="free" hidden><i></i><span id="freeTime">0:00</span><span>tap to finish</span></span>
+      <span id="think" class="think" hidden></span>
       <span id="liveBadge" class="badge" hidden>CPU</span>
     </div>
     <div class="part p-done">
@@ -219,6 +228,20 @@
   // ---------- State changes ----------
   let collapseTimer = null;
   // Size the pill to whatever is inside it (springs via the CSS width transition).
+  // Hands-free recording: show a running timer and "tap to finish".
+  let freeTimer = null, freeStart = 0;
+  function handsFree(on) {
+    clearInterval(freeTimer);
+    $("free").hidden = !on;
+    if (!on) return;
+    freeStart = Date.now();
+    const tick = () => {
+      const s = Math.floor((Date.now() - freeStart) / 1000);
+      $("freeTime").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    };
+    tick();
+    freeTimer = setInterval(tick, 1000);
+  }
   const PART_FOR = { listening: ".p-wave", thinking: ".p-wave", done: ".p-done", setup: ".p-setup", message: ".p-msg", moving: ".p-move" };
   function fit() {
     const sel = PART_FOR[mode];
@@ -232,6 +255,7 @@
 
   function setState(name, holdMs) {
     clearTimeout(collapseTimer);
+    if (name !== "listening") handsFree(false);
     mode = name;
     pill.className = "pill " + name;
     requestAnimationFrame(fit);
@@ -270,19 +294,27 @@
         setState("message", 2400);
         break;
       case "listening":
-        history.fill(0); target = 0; current = 0;
+        if (!ev.locked) { history.fill(0); target = 0; current = 0; }
         $("modeTag").textContent = ev.mode || "EN";
         $("modeTag").classList.toggle("hi", ev.mode === "HI");
+        $("modeTag").classList.toggle("edit", ev.mode === "EDIT");
         $("liveBadge").hidden = true;
-        setState("listening");
+        $("think").hidden = true;
+        handsFree(!!ev.locked);
+        if (mode === "listening") fit(); else setState("listening");
         break;
       case "level":
         target = ev.value;
         break;
       case "thinking":
-        setState("thinking");
+        handsFree(false);
+        // Show what's happening for rewrites; ordinary dictation needs no words.
+        $("think").textContent = ev.label && ev.label !== "Writing…" ? ev.label : "";
+        $("think").hidden = !$("think").textContent;
+        if (mode === "thinking") fit(); else setState("thinking");
         break;
       case "done": {
+        handsFree(false);
         const cpu = ev.device === "CPU";
         $("doneText").textContent = "Pasted";
         $("doneTime").textContent = (ev.ms / 1000).toFixed(1) + "s";
@@ -325,14 +357,14 @@
       [4200, { kind: "listening", mode: "EN" }],
       [7200, { kind: "thinking" }],
       [8400, { kind: "done", ms: 920, device: "GPU" }],
-      [10400, { kind: "listening", mode: "HI" }],
+      [10400, { kind: "listening", mode: "HI", locked: true }],
       [12400, { kind: "thinking" }],
       [14400, { kind: "done", ms: 3100, device: "CPU" }],
       [16400, { kind: "nothing" }],
     ];
     const run = () => demo.forEach(([at, ev]) => setTimeout(() => handle(ev), at));
     setInterval(() => { if (mode === "listening") target = 0.25 + Math.random() * 0.75 * Math.random(); }, 80);
-    run(); setInterval(run, 18500);
+    if (!/nodemo/.test(location.search)) { run(); setInterval(run, 18500); }
   }
 </script>
 </body>

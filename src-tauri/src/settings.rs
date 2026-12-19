@@ -10,6 +10,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 pub const DEFAULT_TALK: &str = "Ctrl+Backquote";
 pub const DEFAULT_SWITCH: &str = "Ctrl+Shift+Backquote";
+pub const DEFAULT_REWRITE: &str = "Ctrl+Alt+Backquote";
 
 // ---------- Hotkeys ----------
 
@@ -44,29 +45,30 @@ pub fn parse(accel: &str) -> Option<Shortcut> {
 
 /// Registers the hotkeys saved in settings (falls back to the defaults if one is broken).
 pub fn register_from_settings(app: &AppHandle) {
-    let (talk, switch) = {
+    let (talk, switch, rewrite) = {
         let s = app.state::<AppState>().settings.lock().unwrap().clone();
-        (s.talk_hotkey, s.switch_hotkey)
+        (s.talk_hotkey, s.switch_hotkey, s.rewrite_hotkey)
     };
     let talk_sc = parse(&talk).or_else(|| parse(DEFAULT_TALK)).unwrap();
     let switch_sc = parse(&switch).or_else(|| parse(DEFAULT_SWITCH)).unwrap();
+    let rewrite_sc = parse(&rewrite).or_else(|| parse(DEFAULT_REWRITE)).unwrap();
     let gs = app.global_shortcut();
-    if let Err(e) = gs.register(talk_sc) {
-        plog!("Could not register talk hotkey {talk}: {e}");
+    for (sc, name) in [(talk_sc, &talk), (switch_sc, &switch), (rewrite_sc, &rewrite)] {
+        if let Err(e) = gs.register(sc) {
+            plog!("Could not register hotkey {name}: {e}");
+        }
     }
-    if let Err(e) = gs.register(switch_sc) {
-        plog!("Could not register switch hotkey {switch}: {e}");
-    }
-    *app.state::<AppState>().hotkeys.lock().unwrap() = (talk_sc, switch_sc);
+    *app.state::<AppState>().hotkeys.lock().unwrap() = (talk_sc, switch_sc, rewrite_sc);
 }
 
 fn refresh_hint(app: &AppHandle) {
     let s = app.state::<AppState>().settings.lock().unwrap().clone();
     if let Some(item) = app.state::<AppState>().hint_item.lock().unwrap().as_ref() {
         let _ = item.set_text(format!(
-            "Hold {} to dictate · {} to switch language",
+            "Hold {} to dictate · {} to switch language · {} to rewrite",
             pretty(&s.talk_hotkey),
-            pretty(&s.switch_hotkey)
+            pretty(&s.switch_hotkey),
+            pretty(&s.rewrite_hotkey)
         ));
     }
 }
@@ -172,6 +174,24 @@ pub struct SettingsView {
     /// The speech model is loaded and dictation works.
     ready: bool,
     snippets: Vec<crate::snippets::Snippet>,
+    rewrite_pretty: String,
+    light: bool,
+    /// Speech runs on the processor (no usable GPU): suggest light mode.
+    on_cpu: bool,
+    stats: StatsView,
+    /// "off", "starting" or "ready".
+    rewrite: &'static str,
+}
+
+#[derive(Serialize, Clone)]
+pub struct StatsView {
+    words: u64,
+    dictations: u64,
+    saved_minutes: u64,
+}
+
+pub fn stats_view(s: &crate::Stats) -> StatsView {
+    StatsView { words: s.words, dictations: s.dictations, saved_minutes: (s.saved_secs() / 60.0).round() as u64 }
 }
 
 #[tauri::command]
@@ -199,7 +219,57 @@ pub fn get_settings(state: State<'_, AppState>) -> SettingsView {
         onboarded: s.onboarded,
         ready: *state.phase.lock().unwrap() == crate::Phase::Ready,
         snippets: s.snippets,
+        rewrite_pretty: pretty(&s.rewrite_hotkey),
+        light: s.light,
+        on_cpu: state.engine.lock().unwrap().as_ref().is_some_and(|e| e.gpu_label().is_none()),
+        stats: stats_view(&s.stats),
+        rewrite: if state.rewriter.lock().unwrap().is_some() {
+            "ready"
+        } else if *state.rewriter_starting.lock().unwrap() {
+            "starting"
+        } else {
+            "off"
+        },
     }
+}
+
+/// Light mode on or off. Reloads the English speech model if it's the one in use.
+#[tauri::command]
+pub fn set_light(app: AppHandle, on: bool) {
+    let state = app.state::<AppState>();
+    {
+        let mut s = state.settings.lock().unwrap();
+        if s.light == on {
+            return;
+        }
+        s.light = on;
+        save_settings(&app, &s);
+    }
+    plog!("Light mode {}", if on { "on" } else { "off" });
+    let english = *state.loaded_lang.lock().unwrap() == Some(OutputLanguage::English);
+    if !english {
+        return;
+    }
+    emit(&app, UiEvent::Info { message: if on { "Switching to light mode".into() } else { "Switching to the full model".into() } });
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        // Wait for any dictation in progress to finish.
+        for _ in 0..240 {
+            {
+                let mut phase = state.phase.lock().unwrap();
+                if *phase == crate::Phase::Ready {
+                    *phase = crate::Phase::Starting;
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        let lang = state.settings.lock().unwrap().output;
+        if crate::load_speech(&app, lang).is_err() {
+            plog!("Light mode: model reload failed");
+        }
+    });
 }
 
 #[tauri::command]
@@ -270,7 +340,7 @@ pub fn pause_hotkeys(app: AppHandle, paused: bool) {
     }
 }
 
-/// `which` is "talk" or "switch"; `accel` like "Ctrl+Shift+KeyD" (browser key codes).
+/// `which` is "talk", "switch" or "rewrite"; `accel` like "Ctrl+Shift+KeyD" (browser key codes).
 #[tauri::command]
 pub fn set_hotkey(app: AppHandle, which: String, accel: String) -> Result<String, String> {
     let sc = parse(&accel).ok_or("Parrot can't use that key combination.")?;
@@ -284,9 +354,13 @@ pub fn set_hotkey(app: AppHandle, which: String, accel: String) -> Result<String
     let state = app.state::<AppState>();
     {
         let s = state.settings.lock().unwrap();
-        let other = if which == "talk" { &s.switch_hotkey } else { &s.talk_hotkey };
-        if parse(other) == Some(sc) {
-            return Err("That's already your other Parrot shortcut.".into());
+        let others: Vec<&String> = [("talk", &s.talk_hotkey), ("switch", &s.switch_hotkey), ("rewrite", &s.rewrite_hotkey)]
+            .into_iter()
+            .filter(|(w, _)| *w != which)
+            .map(|(_, h)| h)
+            .collect();
+        if others.iter().any(|o| parse(o) == Some(sc)) {
+            return Err("That's already one of your other Parrot shortcuts.".into());
         }
     }
     // Try the new one; if another app owns it, keep the old one.
@@ -299,10 +373,10 @@ pub fn set_hotkey(app: AppHandle, which: String, accel: String) -> Result<String
     let _ = gs.unregister(sc);
     {
         let mut s = state.settings.lock().unwrap();
-        if which == "talk" {
-            s.talk_hotkey = accel.clone();
-        } else {
-            s.switch_hotkey = accel.clone();
+        match which.as_str() {
+            "talk" => s.talk_hotkey = accel.clone(),
+            "rewrite" => s.rewrite_hotkey = accel.clone(),
+            _ => s.switch_hotkey = accel.clone(),
         }
         save_settings(&app, &s);
     }

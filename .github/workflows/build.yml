@@ -113,6 +113,35 @@ jobs:
           }
           Stop-Process $p
 
+      # Rewrite by voice: same prompts as src-tauri/src/rewrite.rs, on the processor.
+      - name: Smoke test rewrite
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf" -OutFile rewrite.gguf
+          (Get-Item rewrite.gguf).Length
+          $p = Start-Process src-tauri/llm/llama-server.exe -ArgumentList "-m rewrite.gguf --host 127.0.0.1 --port 47822 -c 4096 -np 1 -ngl 0" -PassThru -WindowStyle Hidden
+          for ($i = 0; $i -lt 180; $i++) { try { Invoke-RestMethod http://127.0.0.1:47822/health | Out-Null; break } catch { Start-Sleep 1 } }
+          $edit = "You are the editing assistant inside a dictation app. You get a piece of TEXT and a spoken INSTRUCTION. Apply the instruction to the text. Reply with only the finished text: no explanation, no preamble, no quotation marks, no notes. Keep the text's language unless the instruction asks for another. Hinglish means Hindi written in Roman letters mixed with English, the way people text in India."
+          $write = "You are the writing assistant inside a dictation app. The user says what they want written. Write it. Reply with only the text they asked for: no explanation, no preamble, no quotation marks, no notes. Keep it as short as the request allows. Hinglish means Hindi written in Roman letters mixed with English, the way people text in India."
+          $text = "hey can u send me the deck by tmrw, i need it before the client call. thx"
+          $tests = @(
+            @($edit, "INSTRUCTION: Make this more formal.`n`nTEXT:`n$text"),
+            @($edit, "INSTRUCTION: Shorter.`n`nTEXT:`n$text"),
+            @($edit, "INSTRUCTION: Translate to Hinglish.`n`nTEXT:`n$text"),
+            @($edit, "INSTRUCTION: Fix the grammar.`n`nTEXT:`nme and him goes to the office everyday but he dont like it"),
+            @($write, "A polite reply saying I can't make it on Friday but Monday works.")
+          )
+          foreach ($t in $tests) {
+            $body = @{ messages = @(@{ role = "system"; content = $t[0] }, @{ role = "user"; content = $t[1] }); temperature = 0.3; top_p = 0.9; max_tokens = 300 } | ConvertTo-Json -Depth 6
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $r = Invoke-RestMethod http://127.0.0.1:47822/v1/chat/completions -Method Post -Body $body -ContentType "application/json"
+            Write-Host "IN : $($t[1])"
+            Write-Host "OUT: $($r.choices[0].message.content.Trim())   ($($sw.ElapsedMilliseconds) ms, CPU)"
+            Write-Host "---"
+          }
+          Stop-Process $p
+
       - name: Upload installer
         id: upload-installer
         uses: actions/upload-artifact@v4

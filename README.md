@@ -32,7 +32,8 @@ Tap <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>`</kbd> (or use the tray menu) to 
 | v0.5 | **Parrot widget** opens from the Start menu / desktop shortcut, drag-and-drop pill placement, macaw app icon |
 | v0.6 | **Mac** (Apple Silicon, beta), fixed download links, website |
 | v0.7 | **First-run walkthrough**, code-signing setup (SignPath), MIT License |
-| v0.8 (now) | **Auto-updates**, **Snippets** (say a phrase, paste saved text, with {fill-ins}) |
+| v0.8 | **Auto-updates**, **Snippets** (say a phrase, paste saved text, with {fill-ins}) |
+| v0.9 (now) | **Rewrite by voice**, **hands-free** dictation (tap to start/stop), **light mode**, personal **stats** |
 
 ## Tech
 

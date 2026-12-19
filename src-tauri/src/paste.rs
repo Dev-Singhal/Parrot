@@ -5,6 +5,45 @@ use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 use std::thread::sleep;
 use std::time::Duration;
 
+/// Cmd on Mac, Ctrl elsewhere.
+#[cfg(target_os = "macos")]
+const MOD: Key = Key::Meta;
+#[cfg(not(target_os = "macos"))]
+const MOD: Key = Key::Control;
+
+/// Copies whatever is selected in the active app and returns it (None if nothing is
+/// selected). The clipboard is put back the way it was.
+pub fn copy_selection() -> Result<Option<String>, String> {
+    let mut clipboard = Clipboard::new().map_err(|e| format!("Clipboard unavailable: {e}"))?;
+    let previous = clipboard.get_text().ok();
+    // Empty the clipboard so we can tell whether the copy did anything.
+    let _ = clipboard.clear();
+    let mut enigo = Enigo::new(&Settings::default()).map_err(|e| format!("Keyboard unavailable: {e}"))?;
+    enigo.key(MOD, Direction::Press).map_err(|e| e.to_string())?;
+    let r = enigo.key(Key::Unicode('c'), Direction::Click);
+    enigo.key(MOD, Direction::Release).map_err(|e| e.to_string())?;
+    r.map_err(|e| e.to_string())?;
+    let mut selected = None;
+    for _ in 0..12 {
+        sleep(Duration::from_millis(40));
+        if let Ok(t) = clipboard.get_text() {
+            if !t.trim().is_empty() {
+                selected = Some(t);
+                break;
+            }
+        }
+    }
+    match previous {
+        Some(prev) => {
+            let _ = clipboard.set_text(prev);
+        }
+        None => {
+            let _ = clipboard.clear();
+        }
+    }
+    Ok(selected)
+}
+
 pub fn paste(text: &str) -> Result<(), String> {
     let mut clipboard = Clipboard::new().map_err(|e| format!("Clipboard unavailable: {e}"))?;
     let previous = clipboard.get_text().ok();

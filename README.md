@@ -34,7 +34,7 @@ Tap <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>`</kbd> (or use the tray menu) to 
 | v0.7 | **First-run walkthrough**, code-signing setup (SignPath), MIT License |
 | v0.8 | **Auto-updates**, **Snippets** (say a phrase, paste saved text, with {fill-ins}) |
 | v0.9 | **Rewrite by voice**, **hands-free** dictation (tap to start/stop), **light mode**, personal **stats** |
-| v0.9.1 (next) | **Evals**: Hinglish accuracy test in the widget, AI cleanup eval on every build ([evals/](evals/)) |
+| v0.9.2 (next) | **Evals**: Hinglish accuracy test in the widget, AI cleanup eval on every build ([evals/](evals/)) |
 
 ## Tech
 

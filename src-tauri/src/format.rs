@@ -2,7 +2,56 @@
 
 /// All fixes, in order.
 pub fn apply(text: &str) -> String {
-    fix_times(&group_numbers(text))
+    fix_times(&join_clock_times(&group_numbers(&dollars(text))))
+}
+
+/// "2500 dollars" → "$2500" (grouping then makes it "$2,500").
+pub fn dollars(text: &str) -> String {
+    let words: Vec<&str> = text.split(' ').collect();
+    let mut out: Vec<String> = Vec::with_capacity(words.len());
+    let mut i = 0;
+    while i < words.len() {
+        let w = words[i];
+        let is_amount = !w.is_empty() && w.chars().all(|c| c.is_ascii_digit() || c == ',' || c == '.') && w.chars().next().is_some_and(|c| c.is_ascii_digit());
+        if is_amount && i + 1 < words.len() {
+            let (core, tail) = split_trailing_punct(words[i + 1]);
+            if matches!(core.to_lowercase().as_str(), "dollar" | "dollars") {
+                out.push(format!("${}{tail}", w.replace(',', "")));
+                i += 2;
+                continue;
+            }
+        }
+        out.push(w.to_string());
+        i += 1;
+    }
+    out.join(" ")
+}
+
+/// "at 10 30" / "10 30 tomorrow morning" / "9 15 pm" → "10:30", "9:15 pm".
+/// Only where it's clearly a clock time, so "order 3 30" stays as it is.
+pub fn join_clock_times(text: &str) -> String {
+    const BEFORE: &[&str] = &["at", "by", "around", "till", "until", "from", "before", "after"];
+    const AFTER: &[&str] = &["am", "pm", "a.m.", "p.m.", "a.m", "p.m", "morning", "evening", "night", "tonight", "tomorrow", "today", "o'clock"];
+    let words: Vec<&str> = text.split(' ').collect();
+    let mut out: Vec<String> = Vec::with_capacity(words.len());
+    let mut i = 0;
+    while i < words.len() {
+        let hour_ok = |w: &str| matches!(w.parse::<u32>(), Ok(1..=12)) && w.len() <= 2;
+        if i + 1 < words.len() && hour_ok(words[i]) {
+            let (min, tail) = split_trailing_punct(words[i + 1]);
+            let min_ok = min.len() == 2 && matches!(min.parse::<u32>(), Ok(0..=59));
+            let before = i > 0 && BEFORE.contains(&words[i - 1].to_lowercase().as_str());
+            let after = tail.is_empty() && i + 2 < words.len() && AFTER.contains(&split_trailing_punct(words[i + 2]).0.to_lowercase().as_str());
+            if min_ok && (before || after) {
+                out.push(format!("{}:{min}{tail}", words[i]));
+                i += 2;
+                continue;
+            }
+        }
+        out.push(words[i].to_string());
+        i += 1;
+    }
+    out.join(" ")
 }
 
 /// Adds thousands separators:
@@ -160,7 +209,20 @@ fn split_attached(s: &str) -> Option<(String, &'static str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fix_times, group_numbers};
+    use super::{apply, fix_times, group_numbers};
+
+    // Formatting gaps found by the cleanup eval.
+    #[test]
+    fn eval_fixes() {
+        assert_eq!(apply("I need 2500 dollars by Friday."), "I need $2,500 by Friday.");
+        assert_eq!(apply("it's 25 dollars"), "it's $25");
+        assert_eq!(apply("Let's do 10 30 tomorrow morning."), "Let's do 10:30 tomorrow morning.");
+        assert_eq!(apply("meet at 4 30."), "meet at 4:30.");
+        assert_eq!(apply("the flight is at 9 15 pm"), "the flight is at 9:15 PM");
+        assert_eq!(apply("order 3 30 chargers"), "order 3 30 chargers");
+        assert_eq!(apply("The call is at 7.30 p.m."), "The call is at 7:30 PM.");
+    }
+
     #[test]
     fn numbers() {
         assert_eq!(group_numbers("I need $2500 by Friday."), "I need $2,500 by Friday.");
@@ -185,3 +247,4 @@ mod tests {
         assert_eq!(fix_times("version 2.5 is out"), "version 2.5 is out");
     }
 }
+

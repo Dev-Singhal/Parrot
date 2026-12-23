@@ -254,7 +254,8 @@ impl Cleanup {
         if o > r * 2 + 40 || o * 4 < r {
             return Err(format!("cleanup output looked wrong ({r} → {o} chars)"));
         }
-        Ok(out)
+        crate::guard::meaning_kept(raw, &out)?;
+        Ok(crate::guard::strip_fillers(&out))
     }
 
     pub fn stop(&mut self) {

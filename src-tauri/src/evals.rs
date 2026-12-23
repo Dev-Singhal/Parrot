@@ -572,6 +572,9 @@ struct CleanupCase {
     id: String,
     input: String,
     expected: String,
+    /// Other answers that are just as good ("6" for "six", no leading "So").
+    #[serde(default)]
+    accept: Vec<String>,
     #[serde(default)]
     tags: Vec<String>,
 }
@@ -606,24 +609,29 @@ pub fn cli_cleanup(args: &[String]) -> i32 {
     let (mut exact, mut close, mut base_exact, mut words, mut errs, mut fails) = (0, 0, 0, 0, 0, 0);
     let mut by_tag: HashMap<String, (usize, usize)> = HashMap::new();
     let mut total_ms = 0u128;
+    let mut rejected: Vec<String> = Vec::new();
     for c in &cases {
         let t0 = Instant::now();
-        let cleaned = match cleaner.clean(&c.input) {
+        // Same steps as a real English dictation.
+        let input = crate::guard::strip_fillers(&c.input);
+        let cleaned = match cleaner.clean(&input) {
             Ok(t) => t,
-            Err(_) => {
+            Err(e) => {
                 fails += 1;
-                c.input.clone()
+                rejected.push(format!("{}: {e}", c.id));
+                input.clone()
             }
         };
         total_ms += t0.elapsed().as_millis();
         let got = format::apply(&words::apply(&cleaned, &[]));
         let baseline = format::apply(&c.input);
-        let is_exact = got.trim() == c.expected.trim();
-        let is_close = norm(&got) == norm(&c.expected);
+        let answers: Vec<&String> = std::iter::once(&c.expected).chain(c.accept.iter()).collect();
+        let is_exact = answers.iter().any(|a| got.trim() == a.trim());
+        let is_close = answers.iter().any(|a| norm(&got) == norm(a));
         let ops = align(&tokens(&c.expected, false), &tokens(&got, false));
         exact += usize::from(is_exact);
         close += usize::from(is_close);
-        base_exact += usize::from(norm(&baseline) == norm(&c.expected));
+        base_exact += usize::from(answers.iter().any(|a| norm(&baseline) == norm(a)));
         words += tokens(&c.expected, false).len();
         errs += errors(&ops);
         for t in &c.tags {
@@ -650,6 +658,12 @@ pub fn cli_cleanup(args: &[String]) -> i32 {
     md += "| Kind of sentence | Same words |\n|---|---|\n";
     for (t, (ok, all)) in tags {
         md += &format!("| {t} | {ok}/{all} |\n");
+    }
+    if !rejected.is_empty() {
+        md += "\nCleanup rejected (Parrot used the words as said):\n\n";
+        for r in &rejected {
+            md += &format!("- {r}\n");
+        }
     }
     md += "\n| | Case | Said | Expected | Parrot wrote |\n|---|---|---|---|---|\n";
     md += &rows;

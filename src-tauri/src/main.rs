@@ -5,6 +5,7 @@ mod audio;
 mod cleanup;
 mod evals;
 mod format;
+mod guard;
 mod log;
 mod model;
 mod paste;
@@ -425,6 +426,9 @@ fn stop_and_process(app: &AppHandle) {
                 let roman = spell::chat_spelling(&translit::to_hinglish(&text));
                 plog!("Hindi: {text:?} → Hinglish: {roman:?}");
                 text = roman;
+            }
+            if lang == OutputLanguage::English {
+                text = guard::strip_fillers(&text);
             }
             if settings.cleanup && lang == OutputLanguage::English {
                 if let Some(c) = state.cleaner.lock().unwrap().as_ref() {

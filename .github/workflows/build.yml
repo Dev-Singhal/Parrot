@@ -276,10 +276,14 @@ jobs:
           path: signed/*.exe
           if-no-files-found: error
 
+  # Publishes even if the Mac build couldn't run (GitHub sometimes has no Mac machines
+  # free): Windows ships, and the Mac download carries over the previous Mac version.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && needs.sign.result != 'failure'
     needs: [windows, mac, sign]
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -294,8 +298,17 @@ jobs:
             cp "$(find dl/Parrot-Windows-installer -name '*.exe' | head -1)" out/Parrot-Setup.exe; echo "Windows installer: not signed"
           fi
           # Artifacts keep their folder structure, so look anywhere inside them.
-          cp "$(find dl/Parrot-Mac -name '*.dmg' | head -1)" out/Parrot-Mac.dmg
-          cp "$(find dl/Parrot-Mac -name 'Parrot-Mac.app.tar.gz' | head -1)" out/Parrot-Mac.app.tar.gz
+          if [ -n "$(find dl/Parrot-Mac -name '*.dmg' 2>/dev/null)" ]; then
+            cp "$(find dl/Parrot-Mac -name '*.dmg' | head -1)" out/Parrot-Mac.dmg
+            cp "$(find dl/Parrot-Mac -name 'Parrot-Mac.app.tar.gz' | head -1)" out/Parrot-Mac.app.tar.gz
+            echo "MAC_BUILT=1" >> "$GITHUB_ENV"
+          else
+            # No Mac build this time: keep the Mac download link working with the last one.
+            echo "::warning::Mac build didn't run; reusing the previous release's Mac download."
+            prev=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --json tagName --jq '.[].tagName' | grep -vx "${GITHUB_REF_NAME}" | head -1)
+            gh release download "$prev" -R "$GITHUB_REPOSITORY" -p Parrot-Mac.dmg -D out || echo "::warning::No previous Mac download found"
+            echo "MAC_BUILT=0" >> "$GITHUB_ENV"
+          fi
           ls -la out
 
       # Auto-updates: sign the final files with Parrot's update key and publish
@@ -312,17 +325,19 @@ jobs:
           fi
           cd out
           npx --yes @tauri-apps/cli@2 signer sign Parrot-Setup.exe > /dev/null
-          npx --yes @tauri-apps/cli@2 signer sign Parrot-Mac.app.tar.gz > /dev/null
+          if [ "$MAC_BUILT" = "1" ]; then npx --yes @tauri-apps/cli@2 signer sign Parrot-Mac.app.tar.gz > /dev/null; fi
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          # Macs only get an update entry when this release has a new Mac build.
+          if [ "$MAC_BUILT" = "1" ]; then msig="$(cat Parrot-Mac.app.tar.gz.sig)"; else msig=""; fi
           jq -n \
             --arg v "${TAG#v}" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg notes "See https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
             --arg wsig "$(cat Parrot-Setup.exe.sig)" --arg wurl "$base/Parrot-Setup.exe" \
-            --arg msig "$(cat Parrot-Mac.app.tar.gz.sig)" --arg murl "$base/Parrot-Mac.app.tar.gz" \
-            '{version:$v, notes:$notes, pub_date:$date, platforms:{
-               "windows-x86_64":{signature:$wsig, url:$wurl},
-               "darwin-aarch64":{signature:$msig, url:$murl}}}' > latest.json
+            --arg msig "$msig" --arg murl "$base/Parrot-Mac.app.tar.gz" \
+            '{version:$v, notes:$notes, pub_date:$date, platforms:(
+               {"windows-x86_64":{signature:$wsig, url:$wurl}}
+               + (if $msig == "" then {} else {"darwin-aarch64":{signature:$msig, url:$murl}} end))}' > latest.json
           rm -f *.sig
           cat latest.json | head -c 400; echo
 

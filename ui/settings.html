@@ -156,6 +156,36 @@
   .rw-state { display: flex; align-items: center; gap: 10px; }
   .rw-state .note { flex: 1; font-size: 12.5px; color: var(--muted); }
 
+  /* ---------- Accuracy test ---------- */
+  .score { display: flex; align-items: flex-end; gap: 14px; margin: 10px 0 8px; }
+  .score b { font: 600 34px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -0.02em; color: var(--green); font-variant-numeric: tabular-nums; }
+  .score .meta { font-size: 12px; color: var(--muted); padding-bottom: 3px; }
+  .delta.up { color: var(--green); } .delta.down { color: var(--red); }
+  .mistakes { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+  .mistakes span { font-size: 12px; color: var(--muted); padding: 5px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); }
+  .mistakes s { color: var(--faint); text-decoration-color: rgba(255,138,122,0.7); }
+  .mistakes em { font-style: normal; color: var(--text); }
+  .eval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+  .eval-actions .count { flex: 1; font-size: 12.5px; color: var(--muted); min-width: 120px; }
+  .run-bar[hidden] { display: none; }
+  /* Recorder overlay */
+  .rec { position: fixed; inset: 44px 0 0 0; z-index: 9; background: var(--bg); display: flex; flex-direction: column; padding: 8px 22px 18px; }
+  .rec[hidden] { display: none; }
+  .rec-top { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--muted); }
+  .rec .bar { margin: 10px 0 0; height: 4px; }
+  .rec-say { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 10px 6px;
+    font: 600 22px/1.35 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -0.01em; }
+  .rec-say.done { color: var(--muted); }
+  .hold { display: grid; place-items: center; gap: 10px; padding-bottom: 6px; }
+  .hold button { width: 86px; height: 86px; border-radius: 50%; border: 1px solid rgba(139,224,78,0.45); background: var(--surface); cursor: pointer;
+    display: grid; place-items: center; transition: transform 160ms var(--spring), background 200ms var(--ease), box-shadow 200ms var(--ease); touch-action: none; }
+  .hold button i { width: 26px; height: 26px; border-radius: 50%; background: var(--green); transition: border-radius 200ms var(--ease), transform 200ms var(--spring); }
+  .hold button.on { transform: scale(1.06); background: rgba(139,224,78,0.12); box-shadow: 0 0 0 8px rgba(139,224,78,0.08); }
+  .hold button.on i { border-radius: 6px; transform: scale(0.8); background: #ff6b5a; }
+  .hold button:disabled { opacity: 0.4; cursor: default; }
+  .hold .live { justify-content: center; min-height: 18px; }
+  .rec-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 10px; }
+
   /* ---------- Update banner ---------- */
   .update { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 12px 14px; border-radius: 14px;
     background: linear-gradient(135deg, rgba(139,224,78,0.12), rgba(54,195,154,0.10)); border: 1px solid rgba(139,224,78,0.35); }
@@ -302,6 +332,20 @@
     </div>
   </div>
 
+  <div class="rec" id="rec" hidden aria-label="Record test sentences">
+    <div class="rec-top"><span id="recPos">Sentence 1 of 40</span><span id="recDone">0 recorded</span></div>
+    <div class="bar" id="recBar"><span></span></div>
+    <div class="rec-say" id="recSay"></div>
+    <div class="hold">
+      <button id="recBtn" aria-label="Hold to record"><i></i></button>
+      <div class="live" id="recLive" role="status"><span class="led"></span><span>Hold the button (or Space) and read the sentence</span></div>
+    </div>
+    <div class="rec-foot">
+      <span><button class="link" id="recBack">Back</button> &nbsp; <button class="link" id="recSkip">Skip</button></span>
+      <button class="solid" id="recClose">Done</button>
+    </div>
+  </div>
+
   <main>
     <div class="update" id="update" hidden role="status">
       <div class="msg"><strong id="upTitle">Parrot 0.0.0 is ready</strong><span id="upNote">Takes a few seconds. Parrot restarts on its own.</span>
@@ -366,6 +410,24 @@
         <label class="toggle"><input type="checkbox" id="light" aria-label="Light mode" /><span class="switch"></span></label>
       </div>
       <p class="suggest" id="lightTip" hidden>Parrot is running on your processor. Light mode will make dictation noticeably faster.</p>
+    </section>
+
+
+    <section aria-labelledby="h-eval">
+      <h2 id="h-eval">Accuracy test</h2>
+      <p class="hint">Read 40 Hinglish sentences once. Then test how accurately Parrot hears you any time, like after an update or after adding words. Your recordings stay on this computer.</p>
+      <div id="evalScore" hidden>
+        <div class="score"><b id="evAcc">0%</b><span class="meta"><span>Hinglish accuracy</span> <span class="delta" id="evDelta"></span><br /><span id="evMeta"></span></span></div>
+        <div class="mistakes" id="evMistakes"></div>
+      </div>
+      <div class="bar run-bar" id="evRunBar" hidden><span></span></div>
+      <div class="eval-actions">
+        <span class="count" id="evCount">0 of 40 recorded</span>
+        <button class="ghost" id="evRecord">Record sentences</button>
+        <button class="solid" id="evRun" disabled>Run test</button>
+      </div>
+      <p class="error" id="evErr" role="alert"></p>
+      <button class="link" id="evFolder" style="margin-top:8px">Open test folder</button>
     </section>
 
     <section aria-labelledby="h-pill">
@@ -592,6 +654,113 @@
   }
   $("rwBtn").onclick = () => { renderRewrite("starting"); call("setup_rewrite"); };
 
+  // ---------- Accuracy test ----------
+  const EV = { sentences: [], i: 0, recording: false, t0: 0 };
+  const pctTxt = (x) => Math.round(x * 100) + "%";
+  function renderEval(info) {
+    EV.sentences = info.sentences;
+    const done = info.sentences.filter(x => x.recorded).length;
+    $("evCount").textContent = `${done} of ${info.sentences.length} recorded`;
+    $("evRecord").textContent = done === 0 ? "Record sentences" : done < info.sentences.length ? "Continue recording" : "Re-record";
+    $("evRun").disabled = done === 0;
+    const L = info.last;
+    $("evalScore").hidden = !L;
+    if (!L) return;
+    $("evAcc").textContent = pctTxt(L.accuracy);
+    const d = info.previous ? Math.round((L.accuracy - info.previous.accuracy) * 1000) / 10 : null;
+    $("evDelta").textContent = d === null ? "" : d === 0 ? "· same as last test" : `· ${d > 0 ? "+" : ""}${d}% since last test`;
+    $("evDelta").className = "delta" + (d > 0 ? " up" : d < 0 ? " down" : "");
+    const when = new Date(L.when * 1000);
+    $("evMeta").textContent = `${L.clips} clips · v${L.version} on ${L.device} · ${when.toLocaleDateString()} ${when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    const box = $("evMistakes"); box.innerHTML = "";
+    for (const m of L.top_mistakes.slice(0, 5)) {
+      const el = document.createElement("span");
+      const a = document.createElement("s"); a.textContent = m.want;
+      const b = document.createElement("em"); b.textContent = m.got;
+      el.append(a, " → ", b, m.count > 1 ? ` ×${m.count}` : "");
+      el.title = `You said "${m.want}", Parrot wrote "${m.got}"`;
+      box.append(el);
+    }
+  }
+  async function loadEval() { try { renderEval(await call("eval_info")); } catch (e) { uiLog("eval_info " + e); } }
+
+  function recShow() {
+    const s = EV.sentences[EV.i];
+    const done = EV.sentences.filter(x => x.recorded).length;
+    $("recPos").textContent = `Sentence ${EV.i + 1} of ${EV.sentences.length}`;
+    $("recDone").textContent = `${done} recorded`;
+    $("recBar").firstElementChild.style.width = Math.round(done / EV.sentences.length * 100) + "%";
+    $("recSay").textContent = s.text;
+    $("recSay").classList.toggle("done", s.recorded);
+    recLive(s.recorded ? "good" : "", s.recorded ? "Recorded. Hold to record it again, or go to the next one." : "Hold the button (or Space) and read the sentence");
+    $("recBack").disabled = EV.i === 0;
+  }
+  function recLive(kind, text) {
+    const el = $("recLive");
+    el.className = "live" + (kind === "good" ? " good" : kind === "bad" ? " bad" : "");
+    el.firstElementChild.className = "led" + (kind === "on" ? " pulse" : kind === "good" ? " on" : "");
+    el.lastElementChild.textContent = text;
+  }
+  function recOpen() {
+    const first = EV.sentences.findIndex(x => !x.recorded);
+    EV.i = first === -1 ? 0 : first;
+    $("rec").hidden = false;
+    recShow();
+  }
+  async function recStart() {
+    if (EV.recording) return;
+    try { await call("eval_record_start"); } catch (e) { return recLive("bad", String(e)); }
+    EV.recording = true; EV.t0 = Date.now();
+    $("recBtn").classList.add("on");
+    recLive("on", "Recording… let go when you've finished the sentence");
+  }
+  async function recStop() {
+    if (!EV.recording) return;
+    EV.recording = false;
+    $("recBtn").classList.remove("on");
+    // A short tail so the last word isn't cut off.
+    await new Promise(r => setTimeout(r, 250));
+    try {
+      const secs = await call("eval_record_stop", { id: EV.sentences[EV.i].id });
+      EV.sentences[EV.i].recorded = true;
+      recLive("good", `Saved (${secs.toFixed(1)}s)`);
+      setTimeout(() => {
+        const next = EV.sentences.findIndex((x, j) => j > EV.i && !x.recorded);
+        if (next !== -1) { EV.i = next; recShow(); }
+        else if (EV.i < EV.sentences.length - 1) { EV.i++; recShow(); }
+        else recLive("good", "All done. Close this and run the test.");
+      }, 650);
+    } catch (e) { recLive("bad", String(e)); }
+  }
+  const btn = $("recBtn");
+  btn.addEventListener("pointerdown", (e) => { e.preventDefault(); btn.setPointerCapture(e.pointerId); recStart(); });
+  btn.addEventListener("pointerup", recStop);
+  btn.addEventListener("pointercancel", recStop);
+  document.addEventListener("keydown", (e) => { if (!$("rec").hidden && e.code === "Space" && !e.repeat) { e.preventDefault(); recStart(); } });
+  document.addEventListener("keyup", (e) => { if (!$("rec").hidden && e.code === "Space") { e.preventDefault(); recStop(); } });
+  $("recBack").onclick = () => { if (EV.i > 0) { EV.i--; recShow(); } };
+  $("recSkip").onclick = () => { if (EV.i < EV.sentences.length - 1) { EV.i++; recShow(); } };
+  $("recClose").onclick = () => { if (EV.recording) recStop(); $("rec").hidden = true; loadEval(); };
+  $("evRecord").onclick = recOpen;
+  $("evFolder").onclick = () => call("eval_open_folder").catch(e => { $("evErr").textContent = e; });
+  $("evRun").onclick = async () => {
+    $("evErr").textContent = "";
+    try {
+      await call("eval_run");
+      $("evRun").disabled = true; $("evRun").textContent = "Testing…";
+      $("evRunBar").hidden = false; $("evRunBar").firstElementChild.style.width = "0%";
+    } catch (e) { $("evErr").textContent = e; }
+  };
+  function onEval(p) {
+    if (p.total) {
+      $("evRunBar").firstElementChild.style.width = Math.round(p.done / p.total * 100) + "%";
+      $("evRun").textContent = `Testing ${p.done + 1} of ${p.total}…`;
+    } else {
+      $("evRunBar").hidden = true; $("evRun").textContent = "Run test"; $("evRun").disabled = false;
+      loadEval();
+    }
+  }
+
   // ---------- Snippets ----------
   function withBlanks(el, text) {
     el.textContent = "";
@@ -774,6 +943,7 @@
     renderRewrite(s.rewrite);
     renderPill(s.pill_moved);
     renderSnips(s.snippets || []);
+    loadEval();
     showUpdate(await call("pending_update"));
     if (!s.onboarded && !OB.shown) obStart(s);
   }
@@ -783,6 +953,7 @@
     T.event.listen("parrot-language", (e) => setLanguage(e.payload));
     T.event.listen("parrot-update", (e) => showUpdate(e.payload));
     T.event.listen("parrot-stats", (e) => renderStats(e.payload));
+    T.event.listen("parrot-eval", (e) => onEval(e.payload));
     T.event.listen("parrot-rewrite", (e) => renderRewrite(e.payload));
     T.event.listen("parrot-update-progress", (e) => {
       $("upBar").firstElementChild.style.width = e.payload + "%";
@@ -819,6 +990,13 @@
     const s = window._s;
     s.snippets = s.snippets || [ { trigger: "design cover letter for {company}", text: "Dear {company} team,\nI'm Dev, a product designer who…" }, { trigger: "my portfolio link", text: "https://dev-singhal.github.io/Dev-Singhal-portfolio/" } ];
     Object.assign(s, { rewrite_pretty: "Ctrl + Alt + `", light: false, on_cpu: /cpu/.test(location.hash), stats: { words: 12480, dictations: 563, saved_minutes: 214 }, rewrite: /rwready/.test(location.hash) ? "ready" : "off" });
+    if (cmd === "eval_info") {
+      const sentences = Array.from({ length: 40 }, (_, i) => ({ id: "h" + (i + 1), text: ["kal subah meeting hai, time pe aa jana", "yeh deck client ko bhejne se pehle ek baar check kar lena", "woh flow abhi bhi confusing lag raha hai"][i % 3], recorded: i < 40 }));
+      const last = /eval/.test(location.hash) ? { accuracy: 0.914, wer_strict: 0.142, wer_loose: 0.086, clips: 40, when: 1797700000, version: "0.9.1", device: "RTX 3050", avg_ms: 880,
+        top_mistakes: [{ want: "flow", got: "flo", count: 3 }, { want: "machines", got: "chines", count: 2 }, { want: "zyada", got: "jada", count: 2 }, { want: "ki", got: "(left out)", count: 2 }, { want: "figma", got: "pigma", count: 1 }] } : null;
+      const previous = last ? { ...last, accuracy: 0.882 } : null;
+      return Promise.resolve({ sentences, last, previous });
+    }
     if (cmd === "get_settings") return Promise.resolve(s);
     if (cmd === "pending_update") return Promise.resolve(/update/.test(location.hash) ? { version: "0.8.1", notes: "" } : null);
     if (cmd === "save_snippet") { s.snippets.unshift({ trigger: args.trigger, text: args.text }); return Promise.resolve(s.snippets); }

@@ -3,6 +3,7 @@
 
 mod audio;
 mod cleanup;
+mod evals;
 mod format;
 mod log;
 mod model;
@@ -853,6 +854,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    // Command-line evals (used by CI): parrot --eval-cleanup …
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--eval-cleanup") {
+        std::process::exit(evals::cli_cleanup(&args[2..]));
+    }
     tauri::Builder::default()
         // Opening Parrot again (Start menu / desktop shortcut) just shows the widget.
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -920,6 +926,11 @@ fn main() {
             settings::set_light,
             setup_rewrite,
             ui_log,
+            evals::eval_info,
+            evals::eval_record_start,
+            evals::eval_record_stop,
+            evals::eval_run,
+            evals::eval_open_folder,
             settings::save_snippet,
             settings::remove_snippet,
             updates::check_for_update,

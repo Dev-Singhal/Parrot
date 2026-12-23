@@ -1,0 +1,40 @@
+{"id": "f01", "tags": ["fillers"], "input": "um so I think we should uh ship it on Monday", "expected": "So I think we should ship it on Monday."}
+{"id": "f02", "tags": ["fillers"], "input": "uh can you like send me the file", "expected": "Can you send me the file?"}
+{"id": "f03", "tags": ["fillers"], "input": "so basically the the design is done", "expected": "So basically the design is done."}
+{"id": "f04", "tags": ["fillers"], "input": "hmm okay let's do that", "expected": "Okay, let's do that."}
+{"id": "f05", "tags": ["fillers"], "input": "I was I was thinking we could meet tomorrow", "expected": "I was thinking we could meet tomorrow."}
+{"id": "f06", "tags": ["fillers"], "input": "you know the onboarding flow is um kind of confusing", "expected": "The onboarding flow is kind of confusing."}
+{"id": "s01", "tags": ["self-correction"], "input": "let's meet at five no wait six", "expected": "Let's meet at six."}
+{"id": "s02", "tags": ["self-correction"], "input": "book a table for four actually make it six people", "expected": "Book a table for six people."}
+{"id": "s03", "tags": ["self-correction"], "input": "send it to John sorry I mean Maria", "expected": "Send it to Maria."}
+{"id": "s04", "tags": ["self-correction"], "input": "the deadline is Tuesday scratch that Thursday", "expected": "The deadline is Thursday."}
+{"id": "s05", "tags": ["self-correction"], "input": "I'll call you at three no four thirty", "expected": "I'll call you at 4:30."}
+{"id": "s06", "tags": ["self-correction"], "input": "we need two designers no three designers for this", "expected": "We need three designers for this."}
+{"id": "n01", "tags": ["numbers"], "input": "the budget is twenty five thousand dollars", "expected": "The budget is $25,000."}
+{"id": "n02", "tags": ["numbers"], "input": "we have one hundred and twenty users", "expected": "We have 120 users."}
+{"id": "n03", "tags": ["numbers"], "input": "I need 2500 dollars by Friday", "expected": "I need $2,500 by Friday."}
+{"id": "n04", "tags": ["numbers"], "input": "the population is about 1500000", "expected": "The population is about 1,500,000."}
+{"id": "n05", "tags": ["numbers"], "input": "it costs fifty rupees", "expected": "It costs 50 rupees."}
+{"id": "n06", "tags": ["numbers"], "input": "order 3 laptops and 12 chargers", "expected": "Order 3 laptops and 12 chargers."}
+{"id": "t01", "tags": ["times"], "input": "the call is at 7.30 p.m.", "expected": "The call is at 7:30 PM."}
+{"id": "t02", "tags": ["times"], "input": "wake me up at six am", "expected": "Wake me up at 6 AM."}
+{"id": "t03", "tags": ["times"], "input": "let's do 10 30 tomorrow morning", "expected": "Let's do 10:30 tomorrow morning."}
+{"id": "t04", "tags": ["times"], "input": "the flight leaves at 9 15 pm on Friday", "expected": "The flight leaves at 9:15 PM on Friday."}
+{"id": "q01", "tags": ["questions"], "input": "what time is the meeting tomorrow", "expected": "What time is the meeting tomorrow?"}
+{"id": "q02", "tags": ["questions"], "input": "can you explain how the pricing works", "expected": "Can you explain how the pricing works?"}
+{"id": "q03", "tags": ["questions"], "input": "um is the design ready for review", "expected": "Is the design ready for review?"}
+{"id": "q04", "tags": ["questions"], "input": "why is the build failing again", "expected": "Why is the build failing again?"}
+{"id": "c01", "tags": ["already clean"], "input": "The meeting got moved to Thursday.", "expected": "The meeting got moved to Thursday."}
+{"id": "c02", "tags": ["already clean"], "input": "Can you share the final version of the deck with the team?", "expected": "Can you share the final version of the deck with the team?"}
+{"id": "c03", "tags": ["already clean"], "input": "Thanks, I'll take a look tonight.", "expected": "Thanks, I'll take a look tonight."}
+{"id": "c04", "tags": ["already clean"], "input": "Please add Priya to the email thread.", "expected": "Please add Priya to the email thread."}
+{"id": "p01", "tags": ["punctuation"], "input": "hey team quick update the release is delayed by a day", "expected": "Hey team, quick update: the release is delayed by a day."}
+{"id": "p02", "tags": ["punctuation"], "input": "i think its ready lets ship it", "expected": "I think it's ready, let's ship it."}
+{"id": "p03", "tags": ["punctuation"], "input": "thanks so much talk soon", "expected": "Thanks so much, talk soon."}
+{"id": "p04", "tags": ["punctuation"], "input": "first open figma then export the frames then send them to me", "expected": "First open Figma, then export the frames, then send them to me."}
+{"id": "w01", "tags": ["names"], "input": "I'm sending the Figma link to Rahul", "expected": "I'm sending the Figma link to Rahul."}
+{"id": "w02", "tags": ["names"], "input": "can you check the Vercel deployment", "expected": "Can you check the Vercel deployment?"}
+{"id": "w03", "tags": ["names"], "input": "we use Slack and Notion for this", "expected": "We use Slack and Notion for this."}
+{"id": "l01", "tags": ["long"], "input": "so um the plan is we finish the designs by Wednesday then uh dev starts Thursday and we ship next Monday", "expected": "So the plan is we finish the designs by Wednesday, then dev starts Thursday, and we ship next Monday."}
+{"id": "l02", "tags": ["long"], "input": "hi Ananya I wanted to follow up on the proposal I sent last week let me know if you have any questions", "expected": "Hi Ananya, I wanted to follow up on the proposal I sent last week. Let me know if you have any questions."}
+{"id": "l03", "tags": ["long"], "input": "okay so the bug happens when you uh log out and log back in really fast", "expected": "The bug happens when you log out and log back in really fast."}

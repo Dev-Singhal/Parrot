@@ -113,6 +113,28 @@ jobs:
           }
           Stop-Process $p
 
+      # Eval: runs evals/cleanup.jsonl through the real app's cleanup steps and posts the
+      # score on this build's summary page. Doesn't fail the build; it's a measurement.
+      - name: Eval AI cleanup
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if (!(Test-Path cleanup.gguf)) { Invoke-WebRequest "https://huggingface.co/spokenly/cleanup-1-gguf/resolve/main/cleanup-1-q8_0.gguf" -OutFile cleanup.gguf }
+          $exe = Get-ChildItem C:/pt/release -Filter parrot.exe | Select-Object -First 1
+          $evalArgs = @("--eval-cleanup", "$PWD/evals/cleanup.jsonl", "$PWD/src-tauri/llm/llama-server.exe", "$PWD/cleanup.gguf", "$PWD/eval-cleanup.md")
+          $p = Start-Process $exe.FullName -ArgumentList $evalArgs -PassThru -Wait -WindowStyle Hidden
+          Write-Host "exit code $($p.ExitCode)"
+          Get-Content eval-cleanup.md
+          Get-Content eval-cleanup.md | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-cleanup
+          path: eval-cleanup.md
+          if-no-files-found: ignore
+
       # Rewrite by voice: same prompts as src-tauri/src/rewrite.rs, on the processor.
       - name: Smoke test rewrite
         continue-on-error: true

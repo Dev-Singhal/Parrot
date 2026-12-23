@@ -991,7 +991,7 @@
     s.snippets = s.snippets || [ { trigger: "design cover letter for {company}", text: "Dear {company} team,\nI'm Dev, a product designer who…" }, { trigger: "my portfolio link", text: "https://dev-singhal.github.io/Dev-Singhal-portfolio/" } ];
     Object.assign(s, { rewrite_pretty: "Ctrl + Alt + `", light: false, on_cpu: /cpu/.test(location.hash), stats: { words: 12480, dictations: 563, saved_minutes: 214 }, rewrite: /rwready/.test(location.hash) ? "ready" : "off" });
     if (cmd === "eval_info") {
-      const sentences = Array.from({ length: 40 }, (_, i) => ({ id: "h" + (i + 1), text: ["kal subah meeting hai, time pe aa jana", "yeh deck client ko bhejne se pehle ek baar check kar lena", "woh flow abhi bhi confusing lag raha hai"][i % 3], recorded: i < 40 }));
+      const sentences = Array.from({ length: 40 }, (_, i) => ({ id: "h" + (i + 1), text: ["aaj dinner mein rajma chawal banaya hai, jaldi aa jao", "bhaiya Connaught Place chaloge, kitna loge", "Zomato pe do masala dosa aur ek filter coffee order kar do"][i % 3], recorded: i < 40 }));
       const last = /eval/.test(location.hash) ? { accuracy: 0.914, wer_strict: 0.142, wer_loose: 0.086, clips: 40, when: 1797700000, version: "0.9.1", device: "RTX 3050", avg_ms: 880,
         top_mistakes: [{ want: "flow", got: "flo", count: 3 }, { want: "machines", got: "chines", count: 2 }, { want: "zyada", got: "jada", count: 2 }, { want: "ki", got: "(left out)", count: 2 }, { want: "figma", got: "pigma", count: 1 }] } : null;
       const previous = last ? { ...last, accuracy: 0.882 } : null;

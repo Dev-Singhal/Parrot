@@ -18,61 +18,110 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 // ---------- The Hinglish sentence set ----------
 
-/// Sentences to read for the Hinglish test. Everyday chat, work, numbers, times,
-/// names and English words mixed in, including words Parrot has misheard before.
-/// Changing these invalidates recordings, so add new ones at the end with new ids.
+/// Sentences to read for the Hinglish test: 40 everyday topics (food, travel, cricket,
+/// payments, festivals, home repairs…) so the score isn't dominated by a few words.
+/// Recordings are saved by id: changing a sentence's text needs a new id
+/// (ids start with "t"; the first set, "h01"–"h40", was replaced in 0.9.3).
 pub const HINGLISH_SET: &[(&str, &str)] = &[
-    ("h01", "kal subah meeting hai, time pe aa jana"),
-    ("h02", "mujhe aaj thoda late ho jayega, tum start kar do"),
-    ("h03", "yeh deck client ko bhejne se pehle ek baar check kar lena"),
-    ("h04", "bhai tune lunch kiya kya"),
-    ("h05", "main ghar pahunch ke call karta hoon"),
-    ("h06", "kya tum kal shaam ko free ho"),
-    ("h07", "presentation mein do slides aur add karni hain"),
-    ("h08", "mummy ne bola hai jaldi ghar aana"),
-    ("h09", "yaar mera laptop phir se hang ho gaya"),
-    ("h10", "kal ki meeting ka update bhej do"),
-    ("h11", "humein yeh kaam Friday tak khatam karna hai"),
-    ("h12", "tumne woh video dekha jo maine bheja tha"),
-    ("h13", "office mein aaj bahut kaam hai"),
-    ("h14", "chalo phir weekend pe milte hain"),
-    ("h15", "is design mein font thoda chhota kar do"),
-    ("h16", "mujhe nahi pata woh kab aayega"),
-    ("h17", "paanch baje tak report ready ho jayegi"),
-    ("h18", "teen sau rupaye ka recharge karwa do"),
-    ("h19", "Rahul ko bolo ki file share kar de"),
-    ("h20", "kya hum is project ka scope thoda kam kar sakte hain"),
-    ("h21", "mere phone ki battery khatam ho rahi hai"),
-    ("h22", "aaj traffic bahut zyada hai, thoda time lagega"),
-    ("h23", "woh flow abhi bhi confusing lag raha hai"),
-    ("h24", "naye machines ka order kab tak aayega"),
-    ("h25", "Priya ne bola ki woh kal Bangalore ja rahi hai"),
-    ("h26", "chai peete hain phir kaam shuru karte hain"),
-    ("h27", "mujhe is bug ka screenshot bhejo"),
-    ("h28", "app ka onboarding flow simple hona chahiye"),
-    ("h29", "kal raat ko barish bahut tez thi"),
-    ("h30", "tum mujhe Figma ka link bhej sakte ho kya"),
-    ("h31", "isko thoda aur polish karna padega"),
-    ("h32", "main abhi traffic mein hoon, das minute mein pahunchta hoon"),
-    ("h33", "please sabko calendar invite bhej dena"),
-    ("h34", "kitne log aa rahe hain party mein"),
-    ("h35", "mera interview Monday ko gyarah baje hai"),
-    ("h36", "yeh wala option zyada accha lag raha hai"),
-    ("h37", "kal se gym jaana shuru karunga"),
-    ("h38", "humne pichle mahine do hazaar users cross kar liye"),
-    ("h39", "kya tumhe meri awaaz saaf aa rahi hai"),
-    ("h40", "theek hai, kal baat karte hain"),
+    ("t01", "aaj dinner mein rajma chawal banaya hai, jaldi aa jao"), // food
+    ("t02", "Goa ki flight sasti mil rahi hai, December mein chalein?"), // travel
+    ("t03", "kya match tha yaar, last over mein chhakka maar ke jeet gaye"), // cricket
+    ("t04", "Flipkart se jo jacket mangwayi thi woh size mein chhoti hai"), // shopping
+    ("t05", "bhaiya Connaught Place chaloge, kitna loge"), // auto ride
+    ("t06", "Mumbai mein itni barish ho rahi hai ki local trains band hain"), // weather
+    ("t07", "semester exam ki date sheet aa gayi, pehla paper Monday ko hai"), // college
+    ("t08", "UPI se paise transfer nahi ho rahe, server down lag raha hai"), // payments
+    ("t09", "Diwali pe poore ghar ki safai karni padti hai"), // festival
+    ("t10", "naya Marvel movie dekha? interval ke baad bore ho gaya"), // movies
+    ("t11", "pyaaz ko halka brown hone tak bhuno, phir tamatar daalo"), // cooking
+    ("t12", "nani ka birthday Sunday ko hai, cake kaun order karega"), // family
+    ("t13", "subah paanch kilometre daudne ke baad bahut bhookh lagti hai"), // fitness
+    ("t14", "seedha jaake petrol pump se left lena, doosri gali mein hai"), // directions
+    ("t15", "deployment fail ho gaya kyunki database password expire ho chuka tha"), // tech work
+    ("t16", "AC ki service karwani hai, thandi hawa nahi aa rahi"), // home repair
+    ("t17", "humara kutta Bruno roz shaam ko park mein ghoomne jaata hai"), // pets
+    ("t18", "sach bataun toh aaj mann bilkul udaas hai"), // feelings
+    ("t19", "is mahine ka bijli ka bill do hazaar teen sau aaya hai"), // bills
+    ("t20", "doctor ne bola hai roz aath glass paani piyo"), // habits
+    ("t21", "mera WiFi baar baar disconnect ho raha hai, router restart karke dekhta hoon"), // wifi
+    ("t22", "Rajiv Chowk pe metro badalni padegi, Blue Line pakad lena"), // metro
+    ("t23", "Instagram pe uski story dekhi? woh Manali gayi hui hai"), // social media
+    ("t24", "Zomato pe do masala dosa aur ek filter coffee order kar do"), // food delivery
+    ("t25", "physics ke numericals samajh nahi aa rahe, thodi help karoge"), // studies
+    ("t26", "chhabbis January ko parade dekhne India Gate jaayenge"), // dates
+    ("t27", "aapki madad ke liye bahut bahut dhanyavaad"), // formal Hindi
+    ("t28", "please quarterly revenue numbers dashboard pe update kar dena"), // English-heavy
+    ("t29", "tumhara favourite gaana kaunsa hai aajkal"), // music
+    ("t30", "bacchon ki summer vacation mein hum Shimla ghoomne jaayenge"), // holidays
+    ("t31", "plumber ko bulao, kitchen ka nal tapak raha hai"), // plumbing
+    ("t32", "Virat Kohli ne kal shandaar century maari"), // sports news
+    ("t33", "sabzi waale se dhaniya aur mirchi free mein le lena"), // groceries
+    ("t34", "meri awaaz kat rahi hai kya, network bahut weak hai"), // phone call
+    ("t35", "Tatkal ticket subah das baje khulta hai, alarm laga lena"), // train tickets
+    ("t36", "maaf karna, main tumhara phone utha nahi paaya"), // apology
+    ("t37", "HR ne naye laptop ke liye form bharne ko kaha hai"), // office admin
+    ("t38", "flat ka kiraya pachchis hazaar hai, maintenance alag se"), // rent
+    ("t39", "shaadi mein itna khana bacha ki aadha mohalla khila diya"), // wedding
+    ("t40", "chalo, phir milte hain"), // goodbye
 ];
 
 // ---------- Scoring ----------
 
-/// Lowercase words with punctuation removed. `loose` also folds spelling variants.
+/// Lowercase words with punctuation removed. `loose` also folds spelling variants and
+/// reads numbers, so "do hazaar teen sau" and "2,300" match.
 pub fn tokens(text: &str, loose: bool) -> Vec<String> {
-    text.split_whitespace()
+    let words: Vec<String> = text
+        .split_whitespace()
         .map(|w| w.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect::<String>())
         .filter(|w| !w.is_empty())
-        .map(|w| if loose { fold(&w) } else { w })
-        .collect()
+        .collect();
+    if !loose {
+        return words;
+    }
+    collapse_numbers(&words).into_iter().map(|w| if w.chars().all(|c| c.is_ascii_digit()) { w } else { fold(&w) }).collect()
+}
+
+/// Hindi number words (in Roman letters) and their values.
+fn hindi_number(w: &str) -> Option<u64> {
+    Some(match w {
+        "ek" => 1, "do" => 2, "teen" | "tin" => 3, "char" | "chaar" => 4, "paanch" | "panch" => 5,
+        "chhe" | "chhah" | "che" => 6, "saat" | "sat" => 7, "aath" | "ath" => 8, "nau" => 9, "das" => 10,
+        "gyarah" | "gyara" => 11, "barah" | "bara" => 12, "terah" => 13, "chaudah" => 14, "pandrah" => 15,
+        "solah" => 16, "satrah" => 17, "atharah" => 18, "unnis" | "unnees" => 19, "bees" | "bis" => 20,
+        "pachchis" | "pachis" | "pacchis" => 25, "chhabbis" | "chabbis" => 26, "tees" | "tis" => 30,
+        "chalis" | "chaalis" => 40, "pachaas" | "pachas" => 50, "sau" => 100,
+        "hazaar" | "hazar" | "hajar" => 1_000, "lakh" | "lac" => 100_000, "crore" | "karod" => 10_000_000,
+        _ => return None,
+    })
+}
+
+/// Turns runs of number words and digits into one number: ["do","hazaar","teen","sau"] → ["2300"].
+fn collapse_numbers(words: &[String]) -> Vec<String> {
+    let num = |w: &str| -> Option<u64> { if w.chars().all(|c| c.is_ascii_digit()) { w.parse().ok() } else { hindi_number(w) } };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        if num(&words[i]).is_none() {
+            out.push(words[i].clone());
+            i += 1;
+            continue;
+        }
+        let (mut total, mut current) = (0u64, 0u64);
+        while i < words.len() {
+            let Some(v) = num(&words[i]) else { break };
+            match v {
+                100 if words[i] == "sau" => current = current.max(1) * 100,
+                1_000 | 100_000 | 10_000_000 if hindi_number(&words[i]).is_some() => {
+                    total += current.max(1) * v;
+                    current = 0;
+                }
+                _ => current += v,
+            }
+            i += 1;
+        }
+        out.push((total + current).to_string());
+    }
+    out
 }
 
 /// Folds common Hinglish spelling variants together: "nahin"/"nahi", "kia"/"kya",
@@ -719,6 +768,15 @@ mod tests {
         assert_eq!(back.len(), s.len());
         assert!((back[100] - s[100]).abs() < 0.001);
         let _ = std::fs::remove_file(p);
+    }
+
+    #[test]
+    fn numbers_match_digits() {
+        assert_eq!(tokens("bill do hazaar teen sau aaya", true), tokens("bill 2,300 aaya", true));
+        assert_eq!(tokens("kiraya pachchis hazaar hai", true), tokens("kiraya 25 hazaar hai", true));
+        assert_eq!(tokens("chhabbis January", true), tokens("26 January", true));
+        assert_eq!(tokens("paanch kilometre", true), tokens("5 kilometre", true));
+        assert_eq!(score_clip("t19", "is mahine ka bijli ka bill do hazaar teen sau aaya hai", "Is mahine ka bijli ka bill 2300 aaya hai.", 1).errors_loose, 0);
     }
 
     #[test]

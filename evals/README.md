@@ -21,13 +21,15 @@ for "2500 dollars" → "$2,500" and "at 10 30" → "10:30".
 
 ## Hinglish speech (in the app, your own voice)
 
-In the Parrot widget, **Accuracy test** shows 40 Hinglish sentences. Read each one once;
+In the Parrot widget, **Accuracy test** shows 40 Hinglish sentences on 40 everyday
+topics (food, travel, cricket, payments, festivals, repairs…), 280 different words. Read each one once;
 the clips stay on your computer (`%LOCALAPPDATA%\com.devsinghal.parrot\evals\hinglish`).
 **Run test** transcribes them with the current model and settings and scores the result:
 
 - **Word error rate (WER)**: the share of words that were wrong, missing or extra.
 - **Strict** counts any spelling difference. **Loose** forgives Hinglish spelling variants
-  (woh/wo, nahi/nahin, kya/kia, theek/thik, zyada/jyada) and is the headline accuracy.
+  (woh/wo, nahi/nahin, kya/kia, theek/thik, zyada/jyada) and treats number words and
+  digits as the same ("do hazaar teen sau" = "2,300"). It's the headline accuracy.
 
 Each run saves `report-<time>.json` and a readable `report-<time>.md` with the most
 common mistakes, which point at what to fix (word list, spelling rules, model choice).

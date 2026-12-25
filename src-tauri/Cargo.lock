@@ -2826,7 +2826,7 @@ dependencies = [
 
 [[package]]
 name = "parrot"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "arboard",
  "cpal",
@@ -2842,6 +2842,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "whisper-rs",
+ "windows 0.62.2",
 ]
 
 [[package]]

@@ -92,16 +92,6 @@
   @keyframes draw { to { stroke-dashoffset: 0; } }
   .muted { color: var(--muted); font-weight: 400; }
 
-  /* Done: the wave's own bars slide over and become the first words you said. */
-  .pill .p-done { position: relative; animation: none; }
-  .p-done > .check, .p-done > .muted, .p-done > .badge { animation: rise 320ms var(--ease) both; }
-  .p-done > .muted, .p-done > .badge { animation-delay: 380ms; }
-  #doneText { white-space: pre; }
-  #doneText b { font-weight: 500; }
-  .bar2word {
-    position: absolute; left: 0; top: 0; width: 2.6px; border-radius: 1.3px;
-    background: var(--teal); transform-origin: 0 0; pointer-events: none;
-  }
   .badge {
     font-size: 10px; font-weight: 600; letter-spacing: 0.06em;
     padding: 3px 6px; border-radius: 6px;
@@ -171,7 +161,6 @@
   const history = new Array(BARS).fill(0);   // scrolling levels, newest on the right
   const shown = new Array(BARS).fill(0.08);  // what each bar is drawn at right now
   let calm = 0;                              // 0 = your voice (green), 1 = thinking (teal)
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   let target = 0, current = 0, mode = "idle", t = 0;
 
   function sizeCanvas() {
@@ -281,25 +270,6 @@
     else parrotTalk(false);
     if (holdMs) collapseTimer = setTimeout(() => setState("idle"), holdMs);
   }
-  // The first few words that fit in the pill, with "…" if there's more.
-  const SAID_MAX = 190;
-  function firstWords(text, room) {
-    const words = text.trim().split(/\s+/).filter(Boolean);
-    ctx.save();
-    ctx.font = getComputedStyle(pill).font;
-    const wide = (list, more) => ctx.measureText(list.join(" ") + (more ? "…" : "")).width;
-    let n = words.length > 40 ? 40 : words.length;
-    while (n > 1 && wide(words.slice(0, n), n < words.length) > room) n--;
-    const out = words.slice(0, n);
-    // One very long word (a link, say): trim it to fit.
-    while (out.length === 1 && [...out[0]].length > 4 && wide(out, true) > room) {
-      out[0] = [...out[0].replace(/…$/, "")].slice(0, -1).join("") + "…";
-    }
-    if (n < words.length && !out[n - 1].endsWith("…")) out[n - 1] += "…";
-    ctx.restore();
-    return out;
-  }
-
   // Where the wave's bars are on screen, so they can carry on from exactly there.
   function barsNow() {
     const r = canvas.getBoundingClientRect();
@@ -311,38 +281,18 @@
     });
   }
 
-  function sayWords(text, from) {
-    const box = $("doneText"), part = pill.querySelector(".p-done");
-    part.querySelectorAll(".bar2word").forEach((b) => b.remove());
-    const words = firstWords(text, Math.min(SAID_MAX, window.innerWidth - 190));
-    box.replaceChildren(...words.flatMap((w, i) => {
-      const b = document.createElement("b");
-      b.textContent = w;
-      return i ? [" ", b] : [b];
-    }));
-    if (!from || still.matches || !part.animate) return;
-    // Measured after setState("done"), so these are the words' final places in the pill.
-    const home = part.getBoundingClientRect();
-    const spots = [...box.children].map((b) => ({ el: b, r: b.getBoundingClientRect() }));
-    spots.forEach(({ el, r }, w) => {
-      const lo = Math.round((w * BARS) / spots.length), hi = Math.round(((w + 1) * BARS) / spots.length);
-      const mine = from.slice(lo, Math.max(hi, lo + 1)), slice = r.width / mine.length, delay = 60 + w * 38;
-      mine.forEach((b, i) => {
-        const bar = document.createElement("i");
-        bar.className = "bar2word";
-        bar.style.height = "12px";
-        part.append(bar);
-        const x = r.left - home.left + i * slice, y = r.top - home.top + r.height / 2 - 6;
-        bar.animate([
-          { transform: `translate(${b.x - home.left}px,${b.y - home.top}px) scale(1,${b.h / 12})`, background: "#36c39a", opacity: 1 },
-          { transform: `translate(${x}px,${y}px) scale(1,1)`, background: "#8be04e", opacity: 1, offset: 0.62 },
-          { transform: `translate(${x}px,${y}px) scale(${(slice + 0.2) / 2.6},1)`, background: "#8be04e", opacity: 1, offset: 0.82 },
-          { transform: `translate(${x}px,${y}px) scale(${(slice + 0.2) / 2.6},1)`, background: "#8be04e", opacity: 0 },
-        ], { duration: 520, delay, easing: "cubic-bezier(.3,.7,.2,1)", fill: "both" })
-          .finished.then(() => bar.remove(), () => bar.remove());
-      });
-      el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.78 }, { opacity: 1 }], { duration: 520, delay, fill: "backwards" });
-    });
+  // Your words are ready: the bars leave the pill and fly to your cursor (see fly.js).
+  // The pill only shows that it worked.
+  let flown = false;
+  function liftOff(p) {
+    if (mode === "moving" || !T) return;
+    const d = window.devicePixelRatio || 1, bars = barsNow();
+    if (bars) T.event.emitTo("fly", "fly-bars", { id: p.id, bars: bars.map((b) => ({ x: p.pill.x + b.x * d, y: p.pill.y + b.y * d, h: b.h * d })) }).catch(() => {});
+    flown = true;
+    handsFree(false);
+    $("doneTime").textContent = (p.ms / 1000).toFixed(1) + "s";
+    $("doneBadge").hidden = true;
+    setState("done", 4000);
   }
 
   function message(text, isError, holdMs = 2600) {
@@ -394,18 +344,15 @@
         $("think").hidden = !$("think").textContent;
         if (mode === "thinking") fit(); else setState("thinking");
         break;
-      case "done": {
+      case "done":
         handsFree(false);
-        const cpu = ev.device === "CPU";
-        const said = (ev.text || "").trim();
-        const from = mode === "thinking" || mode === "listening" ? barsNow() : null;
-        if (!said) $("doneText").textContent = "Pasted";
         $("doneTime").textContent = (ev.ms / 1000).toFixed(1) + "s";
-        $("doneBadge").hidden = !cpu;
-        setState("done", said ? 2000 : 1500);
-        if (said) sayWords(said, from);
+        $("doneBadge").hidden = ev.device !== "CPU";
+        // If the bars already left, the tick is showing: just let it finish.
+        if (flown && mode === "done") { clearTimeout(collapseTimer); collapseTimer = setTimeout(() => setState("idle"), 1100); fit(); }
+        else setState("done", 1500);
+        flown = false;
         break;
-      }
       case "info":
         $("msg").textContent = ev.message;
         setState("message", 2200);
@@ -423,6 +370,7 @@
   const T = window.__TAURI__;
   if (T) {
     T.event.listen("parrot", (e) => handle(e.payload));
+    T.event.listen("fly-go", (e) => liftOff(e.payload));
     T.core.invoke("current_status").then((ev) => ev && handle(ev)).catch(() => {});
     // Move mode (from the widget): drag the pill to where you want it.
     let moving = false;

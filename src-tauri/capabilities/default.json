@@ -4,7 +4,8 @@
   "description": "Permissions for the Parrot pill window",
   "windows": [
     "pill",
-    "settings"
+    "settings",
+    "fly"
   ],
   "permissions": [
     "core:default",

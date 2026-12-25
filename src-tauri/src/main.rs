@@ -2,10 +2,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod caret;
 mod cleanup;
 mod evals;
 mod format;
 mod guard;
+mod land;
 mod log;
 mod model;
 mod paste;
@@ -392,6 +394,7 @@ fn stop_and_process(app: &AppHandle) {
             return finish(&app);
         }
         emit(&app, UiEvent::Thinking { label: "Writing…".into() });
+        land::prepare(&app);
         let (lang, library, snips) = {
             let s = state.settings.lock().unwrap();
             (s.output, s.words.clone(), s.snippets.clone())
@@ -450,7 +453,7 @@ fn stop_and_process(app: &AppHandle) {
             Ok((text, device)) => {
                 // Trailing space so the next dictation doesn't glue onto this one.
                 let to_paste = format!("{text} ");
-                match paste::paste(&to_paste) {
+                match land::paste(&app, &text, &to_paste, ms) {
                     Ok(()) => {
                         add_stats(&app, &text, spoke_secs);
                         emit(&app, UiEvent::Done { text, device, ms });
@@ -460,6 +463,7 @@ fn stop_and_process(app: &AppHandle) {
             }
             Err(e) => emit(&app, UiEvent::Error { message: e }),
         }
+        land::dismiss(&app);
         finish(&app);
     });
 }
@@ -929,6 +933,7 @@ fn main() {
             settings::finish_onboarding,
             settings::set_light,
             setup_rewrite,
+            land::fly_ready,
             ui_log,
             evals::eval_info,
             evals::eval_record_start,
@@ -983,6 +988,7 @@ fn main() {
             build_tray(&handle)?;
             settings::register_from_settings(&handle);
             settings::place_pill(&handle);
+            land::create(&handle);
             // Launching Parrot opens its widget.
             settings::open_window(&handle);
             updates::start_background_checks(handle.clone());

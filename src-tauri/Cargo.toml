@@ -1,6 +1,6 @@
 [package]
 name = "parrot"
-version = "0.9.3"
+version = "0.9.4"
 license = "MIT"
 description = "Parrot — private, offline voice dictation for Windows"
 authors = ["Dev Singhal"]

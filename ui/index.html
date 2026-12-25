@@ -91,6 +91,17 @@
     stroke-dasharray: 20; stroke-dashoffset: 20; animation: draw 420ms var(--ease) forwards 120ms; }
   @keyframes draw { to { stroke-dashoffset: 0; } }
   .muted { color: var(--muted); font-weight: 400; }
+
+  /* Done: the wave's own bars slide over and become the first words you said. */
+  .pill .p-done { position: relative; animation: none; }
+  .p-done > .check, .p-done > .muted, .p-done > .badge { animation: rise 320ms var(--ease) both; }
+  .p-done > .muted, .p-done > .badge { animation-delay: 380ms; }
+  #doneText { white-space: pre; }
+  #doneText b { font-weight: 500; }
+  .bar2word {
+    position: absolute; left: 0; top: 0; width: 2.6px; border-radius: 1.3px;
+    background: var(--teal); transform-origin: 0 0; pointer-events: none;
+  }
   .badge {
     font-size: 10px; font-weight: 600; letter-spacing: 0.06em;
     padding: 3px 6px; border-radius: 6px;
@@ -158,6 +169,9 @@
   // ---------- Waveform ----------
   const BARS = 24;
   const history = new Array(BARS).fill(0);   // scrolling levels, newest on the right
+  const shown = new Array(BARS).fill(0.08);  // what each bar is drawn at right now
+  let calm = 0;                              // 0 = your voice (green), 1 = thinking (teal)
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   let target = 0, current = 0, mode = "idle", t = 0;
 
   function sizeCanvas() {
@@ -204,21 +218,24 @@
 
   function draw() {
     ctx.clearRect(0, 0, 128, 24);
+    calm += ((mode === "thinking" ? 1 : 0) - calm) * (mode === "thinking" ? 0.12 : 1);
+    const mix = (a, b) => Math.round(a + (b - a) * calm);
     const gap = 128 / BARS, w = 2.6;
     for (let i = 0; i < BARS; i++) {
       let v;
       if (mode === "thinking") {
         // A soft wave travelling across the bars while Parrot thinks.
+        // Your last word settles into it instead of cutting off.
         v = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(t * 7 - i * 0.55));
+        v = shown[i] + (v - shown[i]) * 0.14;
       } else {
         v = Math.max(0.08, history[i]);
       }
+      shown[i] = v;
       const h = Math.max(3, v * 22);
       const x = i * gap + (gap - w) / 2, y = (24 - h) / 2;
       const fade = 0.35 + 0.65 * (i / (BARS - 1));   // older bars fade out on the left
-      ctx.fillStyle = mode === "thinking"
-        ? `rgba(54,195,154,${0.35 + 0.5 * fade})`
-        : `rgba(139,224,78,${fade})`;
+      ctx.fillStyle = `rgba(${mix(139, 54)},${mix(224, 195)},${mix(78, 154)},${fade + (0.35 + 0.5 * fade - fade) * calm})`;
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, w / 2);
       ctx.fill();
@@ -264,6 +281,70 @@
     else parrotTalk(false);
     if (holdMs) collapseTimer = setTimeout(() => setState("idle"), holdMs);
   }
+  // The first few words that fit in the pill, with "…" if there's more.
+  const SAID_MAX = 190;
+  function firstWords(text, room) {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    ctx.save();
+    ctx.font = getComputedStyle(pill).font;
+    const wide = (list, more) => ctx.measureText(list.join(" ") + (more ? "…" : "")).width;
+    let n = words.length > 40 ? 40 : words.length;
+    while (n > 1 && wide(words.slice(0, n), n < words.length) > room) n--;
+    const out = words.slice(0, n);
+    // One very long word (a link, say): trim it to fit.
+    while (out.length === 1 && [...out[0]].length > 4 && wide(out, true) > room) {
+      out[0] = [...out[0].replace(/…$/, "")].slice(0, -1).join("") + "…";
+    }
+    if (n < words.length && !out[n - 1].endsWith("…")) out[n - 1] += "…";
+    ctx.restore();
+    return out;
+  }
+
+  // Where the wave's bars are on screen, so they can carry on from exactly there.
+  function barsNow() {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width) return null;
+    const k = r.width / 128, gap = 128 / BARS;
+    return shown.map((v, i) => {
+      const h = Math.max(3, v * 22);
+      return { x: r.left + (i * gap + (gap - 2.6) / 2) * k, y: r.top + (12 - h / 2) * k, h: h * k };
+    });
+  }
+
+  function sayWords(text, from) {
+    const box = $("doneText"), part = pill.querySelector(".p-done");
+    part.querySelectorAll(".bar2word").forEach((b) => b.remove());
+    const words = firstWords(text, Math.min(SAID_MAX, window.innerWidth - 190));
+    box.replaceChildren(...words.flatMap((w, i) => {
+      const b = document.createElement("b");
+      b.textContent = w;
+      return i ? [" ", b] : [b];
+    }));
+    if (!from || still.matches || !part.animate) return;
+    // Measured after setState("done"), so these are the words' final places in the pill.
+    const home = part.getBoundingClientRect();
+    const spots = [...box.children].map((b) => ({ el: b, r: b.getBoundingClientRect() }));
+    spots.forEach(({ el, r }, w) => {
+      const lo = Math.round((w * BARS) / spots.length), hi = Math.round(((w + 1) * BARS) / spots.length);
+      const mine = from.slice(lo, Math.max(hi, lo + 1)), slice = r.width / mine.length, delay = 60 + w * 38;
+      mine.forEach((b, i) => {
+        const bar = document.createElement("i");
+        bar.className = "bar2word";
+        bar.style.height = "12px";
+        part.append(bar);
+        const x = r.left - home.left + i * slice, y = r.top - home.top + r.height / 2 - 6;
+        bar.animate([
+          { transform: `translate(${b.x - home.left}px,${b.y - home.top}px) scale(1,${b.h / 12})`, background: "#36c39a", opacity: 1 },
+          { transform: `translate(${x}px,${y}px) scale(1,1)`, background: "#8be04e", opacity: 1, offset: 0.62 },
+          { transform: `translate(${x}px,${y}px) scale(${(slice + 0.2) / 2.6},1)`, background: "#8be04e", opacity: 1, offset: 0.82 },
+          { transform: `translate(${x}px,${y}px) scale(${(slice + 0.2) / 2.6},1)`, background: "#8be04e", opacity: 0 },
+        ], { duration: 520, delay, easing: "cubic-bezier(.3,.7,.2,1)", fill: "both" })
+          .finished.then(() => bar.remove(), () => bar.remove());
+      });
+      el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.78 }, { opacity: 1 }], { duration: 520, delay, fill: "backwards" });
+    });
+  }
+
   function message(text, isError, holdMs = 2600) {
     $("msg").textContent = text;
     setState("message", holdMs);
@@ -316,10 +397,13 @@
       case "done": {
         handsFree(false);
         const cpu = ev.device === "CPU";
-        $("doneText").textContent = "Pasted";
+        const said = (ev.text || "").trim();
+        const from = mode === "thinking" || mode === "listening" ? barsNow() : null;
+        if (!said) $("doneText").textContent = "Pasted";
         $("doneTime").textContent = (ev.ms / 1000).toFixed(1) + "s";
         $("doneBadge").hidden = !cpu;
-        setState("done", 1500);
+        setState("done", said ? 2000 : 1500);
+        if (said) sayWords(said, from);
         break;
       }
       case "info":
@@ -356,10 +440,10 @@
       [1800, { kind: "ready", device: "RTX 3050" }],
       [4200, { kind: "listening", mode: "EN" }],
       [7200, { kind: "thinking" }],
-      [8400, { kind: "done", ms: 920, device: "GPU" }],
+      [8400, { kind: "done", ms: 920, device: "GPU", text: "Can we test the new flow on Monday? I'll bring five users." }],
       [10400, { kind: "listening", mode: "HI", locked: true }],
       [12400, { kind: "thinking" }],
-      [14400, { kind: "done", ms: 3100, device: "CPU" }],
+      [14400, { kind: "done", ms: 3100, device: "CPU", text: "Kal subah 10 baje call karte hain" }],
       [16400, { kind: "nothing" }],
     ];
     const run = () => demo.forEach(([at, ev]) => setTimeout(() => handle(ev), at));

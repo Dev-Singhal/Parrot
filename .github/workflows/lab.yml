@@ -1,0 +1,26 @@
+name: Cursor lab
+on:
+  push:
+    branches: [words-land]
+jobs:
+  lab:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env: { CARGO_TARGET_DIR: 'C:\pl' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "src-tauri -> C:\\pl", cache-on-failure: true }
+      - name: Build
+        working-directory: src-tauri
+        env: { LIBCLANG_PATH: 'C:\Program Files\LLVM\bin' }
+        run: cargo build --features lab,tauri/custom-protocol
+      - name: Unit tests
+        working-directory: src-tauri
+        env: { LIBCLANG_PATH: 'C:\Program Files\LLVM\bin' }
+        run: cargo test caret
+      - shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -EA 0)) { choco install ffmpeg -y --no-progress | Select-Object -Last 2 }
+          ./lab/run.ps1

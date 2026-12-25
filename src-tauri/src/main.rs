@@ -989,10 +989,14 @@ fn main() {
             settings::register_from_settings(&handle);
             settings::place_pill(&handle);
             land::create(&handle);
-            // Launching Parrot opens its widget.
+            #[cfg(feature = "lab")]
+            lab(handle);
+            #[cfg(not(feature = "lab"))]
+            {
             settings::open_window(&handle);
             updates::start_background_checks(handle.clone());
             boot_engine(handle);
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -1008,4 +1012,35 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(feature = "lab")]
+fn lab(app: AppHandle) {
+    use std::io::Write;
+    thread::spawn(move || {
+        let mut log = fs::File::create("lab.log").unwrap();
+        loop {
+            thread::sleep(Duration::from_millis(50));
+            let Ok(text) = fs::read_to_string("go.txt") else { continue };
+            let _ = fs::remove_file("go.txt");
+            let text = text.trim().to_string();
+            #[cfg(windows)]
+            let _ = writeln!(log, "before {}", caret::report());
+            emit(&app, UiEvent::Listening { mode: "EN".into(), locked: false });
+            for i in 0..24 { emit(&app, UiEvent::Level { value: 0.25 + 0.6 * ((i * 37 % 11) as f32 / 11.0) }); thread::sleep(Duration::from_millis(40)); }
+            emit(&app, UiEvent::Thinking { label: "Writing…".into() });
+            land::prepare(&app);
+            thread::sleep(Duration::from_millis(700));
+            #[cfg(windows)]
+            let _ = writeln!(log, "shown  {}", caret::report());
+            let t = Instant::now();
+            let r = land::paste(&app, &text, &format!("{text} "), 700);
+            emit(&app, UiEvent::Done { text: text.clone(), device: Device::Gpu, ms: 700 });
+            let _ = writeln!(log, "paste {r:?} {:?}", t.elapsed());
+            thread::sleep(Duration::from_millis(1800));
+            #[cfg(windows)]
+            let _ = writeln!(log, "after  {}", caret::report());
+            let _ = fs::write("done.txt", "x");
+        }
+    });
 }

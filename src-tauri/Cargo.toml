@@ -37,6 +37,7 @@ windows = { version = "0.62", features = [
 ] }
 
 [features]
+lab = []
 # GPU acceleration through Vulkan (works on NVIDIA, AMD and Intel GPUs).
 # Turned on for the Windows release build; needs the Vulkan SDK at build time.
 gpu = ["whisper-rs/vulkan"]

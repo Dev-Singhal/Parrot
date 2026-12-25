@@ -45,6 +45,12 @@ pub fn copy_selection() -> Result<Option<String>, String> {
 }
 
 pub fn paste(text: &str) -> Result<(), String> {
+    paste_then(text, || {})
+}
+
+/// Pastes, and calls `sent` the moment the keys are pressed (before the short wait for the
+/// app to read the clipboard).
+pub fn paste_then(text: &str, sent: impl FnOnce()) -> Result<(), String> {
     let mut clipboard = Clipboard::new().map_err(|e| format!("Clipboard unavailable: {e}"))?;
     let previous = clipboard.get_text().ok();
 
@@ -66,6 +72,7 @@ pub fn paste(text: &str) -> Result<(), String> {
     let r = enigo.key(Key::Unicode('v'), Direction::Click);
     enigo.key(paste_mod, Direction::Release).map_err(|e| e.to_string())?;
     r.map_err(|e| e.to_string())?;
+    sent();
 
     // Give the target app time to read the clipboard before restoring it.
     sleep(Duration::from_millis(250));

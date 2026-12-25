@@ -23,7 +23,7 @@ Click 300 315; Say 'many' "I'll bring five users and we can go through the whole
 Say 'more' 'And someone please book the big room for the afternoon.'
 Click 700 530; Say 'grow' 'Bhai train late hai, tum log shuru karo. Mere liye ek dosa bacha lena, seedha station se aa raha hoon.'
 Get-Process chrome -EA 0|Stop-Process -Force; Start-Process notepad; Start-Sleep 5; Say 'notepad' 'This one is in Notepad and it works too.'
-"=== LOG"; Get-Content lab.log; Get-ChildItem "$env:LOCALAPPDATA\com.devsinghal.parrot" -Filter *.log -Recurse | % { Get-Content $_.FullName -Tail 15 | % { "plog $_" } }
+"=== LOG"; Get-Content lab.log; Get-ChildItem "$env:LOCALAPPDATA\com.devsinghal.parrot" -Filter parrot*.log -Recurse | % { Get-Content $_.FullName -Tail 6 | % { "plog $_" } }
 "parrot alive: $(-not $p.HasExited)"
 foreach($n in 'one','many','more','grow','notepad'){
  # when does the flight start? grab the 1.3s around it as a sheet

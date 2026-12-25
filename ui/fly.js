@@ -17,6 +17,7 @@
   // ---------- Where the words are ----------
   // Every number here is in the same units as the caret (CSS pixels of this page).
   // Returns [{x, y, w, h}] for the words we're sure enough about, or [] if we can't tell.
+  const sizes = new Map(); // cursor height → how wide that text runs, compared to our guess
   // `left` is the text box's left edge. Unless we've learned it from the last dictation,
   // assume the cursor started there, as it does in an empty box.
   function layout(text, from, to, left = from?.x) {
@@ -35,18 +36,23 @@
       return o;
     };
     if (Math.abs(down) < from.h * 0.5 && across > 0 && across / total > 0.6 && across / total < 1.7) {
+      // One line tells us exactly how wide this font runs. Handy the next time text wraps.
+      if (total > from.h * 5) sizes.set(from.h.toFixed(1), across / total);
       return row(0, n, from.x, to.y, across / total);
     }
     // Several lines. The last one ends exactly at the cursor, so the words on it are the
     // ones whose width fits best between the left edge and the cursor.
     const right = to.x - left, indent = from.x - left;
     if (right <= 2 || indent < -2) return []; // wrapped back past where we started: edges unknown
-    let first = n - 1, s = 0, best = 9;
+    const known = sizes.get(from.h.toFixed(1));
+    let first = 0, s = 0, best = 9;
     for (let k = n - 1; k >= 1; k--) {
-      const r = right / sum(k, n), miss = Math.abs(Math.log(r));
-      if (miss < best) { best = miss; first = k; s = r; }
+      const r = right / sum(k, n), miss = Math.abs(Math.log(r / (known || 1)));
+      // Not sure of the font yet: of the likely answers take the one with the most words on
+      // the last line. That keeps the lines above it inside the box.
+      if (known ? miss < best : miss < best || (r > 0.86 && r < 1)) { best = miss; first = k; s = r; }
     }
-    if (best > 0.35) return [];
+    if (best > (known ? 0.2 : 0.35)) return [];
     const last = row(first, n, left, to.y, s);
     if (down < from.h * 0.5) return last; // the box grew upwards, so only this line is certain
     // Lines above it: find the box width that wraps the rest into the right number of lines.
@@ -78,7 +84,8 @@
     }
     const fit = exact || near;
     if (!fit) return last;
-    const st = wrap((fit.lo + fit.hi) / 2);
+    const W = fit.lo + (fit.hi - fit.lo) * 0.25; // on the narrow side, to stay inside the box
+    const st = wrap(W);
     st[guess.lines] = first;
     return st.slice(0, -1).flatMap((a, i) => row(a, Math.max(a, st[i + 1]), i ? left : from.x, from.y + guess.step * i, s)).concat(last);
   }
@@ -86,7 +93,7 @@
   // After a dictation, the next one usually carries on from where it ended. If the cursor
   // hasn't moved, we already know where the lines start.
   let memory = null;
-  const leftEdge = (from) => (memory && Math.abs(memory.x - from.x) < 3 && Math.abs(memory.y - from.y) < 3 ? memory.left : from.x);
+  const same = (from) => memory && Math.abs(memory.x - from.x) < 3 && Math.abs(memory.y - from.y) < 3;
 
   // ---------- The flight ----------
   let show = null, raf = 0;
@@ -110,7 +117,8 @@
     const count = clamp(text.trim().split(/\s+/).length, bars.length, MAX_WORDS);
     const seeds = Array.from({ length: count }, (_, i) => bars[Math.floor((i * bars.length) / count)]);
     ctx.font = `${caret.h / 1.25}px "Segoe UI", system-ui, sans-serif`;
-    const reach = Math.min(SPREAD, ctx.measureText(text.trim()).width);
+    const room = same(caret) && memory.right ? Math.max(24, memory.right - caret.x) : SPREAD;
+    const reach = Math.min(SPREAD, room, ctx.measureText(text.trim()).width);
     show = { t0: performance.now(), text, caret, seeds, reach, spots: null, at: 0, end: 0, box: null };
     raf = requestAnimationFrame(frame);
   }
@@ -118,9 +126,11 @@
   // The text is in the box. `caret`: the cursor now (null if it's gone).
   function landed(caret) {
     if (!show || show.at) return;
-    const left = leftEdge(show.caret);
+    const known = same(show.caret), left = known ? memory.left : show.caret.x;
     const blocks = layout(show.text, show.caret, caret, left).slice(0, MAX_WORDS);
-    memory = caret && caret.x >= left ? { x: caret.x, y: caret.y, left } : null;
+    // The longest line we've seen is a good idea of where the box ends.
+    const right = Math.max(known && memory.right ? memory.right : 0, ...(blocks.some((b) => b.y !== blocks[0].y) ? blocks.map((b) => b.x + b.w) : [0]));
+    memory = caret && caret.x >= left ? { x: caret.x, y: caret.y, left, right } : null;
     show.now = caret || show.caret;
     show.at = Math.max(performance.now(), show.t0 + FLIGHT * 0.8);
     // Share the bars out between the words, in order.
@@ -179,7 +189,7 @@
     else clear();
   }
 
-  window.PARROT_FLY = { go, landed, clear, layout };
+  window.PARROT_FLY = { go, landed, clear, layout, sizes };
 
   // ---------- Connect to the app ----------
   const T = window.__TAURI__;

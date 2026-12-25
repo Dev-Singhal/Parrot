@@ -65,6 +65,7 @@ struct Landed {
 /// Called by the page once it has loaded, and again if "animation effects" is switched.
 #[tauri::command]
 pub fn fly_ready(still: bool) {
+    crate::plog!("Landing: {}", if still { "off (animations are off in Windows)" } else { "ready" });
     READY.store(!still, SeqCst);
 }
 
